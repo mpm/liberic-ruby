@@ -68,7 +68,13 @@ backwards compatible.
 - `examples/est_2020.rb` replaces `examples/submit_ekst.rb` and
   `examples/steuersatz.xml` (ESt 2011 with the blocked test manufacturer ID
   74931). It uses the SDK's example filing and `ERIC_HERSTELLER_ID`.
-- The README no longer calls the gem early stage.
+- Reorganized the README around requirements, installation and usage for
+  ERiC 43. Removed the unverified 2016 macOS library-rewriting workaround
+  and obsolete setup notes; clarified logging and the GitHub release workflow.
+  Development and release instructions moved to `CONTRIBUTING.md`.
+- The gem packages only the library, the example, README, changelog and
+  license (no longer the repository's CI and container files). The gemspec
+  links to the changelog, API documentation and issue tracker.
 
 ### Deprecated
 

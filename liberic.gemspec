@@ -10,19 +10,22 @@ Gem::Specification.new do |spec|
   spec.license       = 'MIT'
   spec.email         = ["malte.muenchert@gmx.net"]
 
-  spec.summary       = %q{Ruby bindings for ELSTER/ERiC (German Tax Authority Service)}
-  spec.description   = %q{Liberic is a ruby wrapper for ERiC, a C library to interact with German Tax Authority's ELSTER service.}
-  spec.homepage      = "https://www.github.com/mpm/liberic-ruby"
+  spec.summary       = %q{Ruby bindings for ERiC, the ELSTER library for German tax filings}
+  spec.description   = %q{Liberic is a Ruby wrapper for ERiC (ELSTER Rich Client), the native library for validating, printing and submitting tax filings to Germany's tax authorities through ELSTER. The ERiC SDK is not included; a Rake task installs it on Linux x86-64.}
+  spec.homepage      = "https://github.com/mpm/liberic-ruby"
 
-  # Prevent pushing this gem to RubyGems.org by setting 'allowed_push_host', or
-  # delete this section to allow pushing this gem to any host.
-  #if spec.respond_to?(:metadata)
-    #spec.metadata['allowed_push_host'] = "TODO: Set to 'http://mygemserver.com'"
-  #else
-    #raise "RubyGems 2.0 or newer is required to protect against public gem pushes."
-  #end
+  spec.metadata = {
+    "homepage_uri"      => spec.homepage,
+    "changelog_uri"     => "#{spec.homepage}/blob/master/CHANGELOG.md",
+    "documentation_uri" => "https://www.rubydoc.info/github/mpm/liberic-ruby",
+    "bug_tracker_uri"   => "#{spec.homepage}/issues"
+  }
 
-  spec.files         = `git ls-files -z`.split("\x0").reject { |f| f.match(%r{^(test|spec|features)/}) }
+  # Package the library and user documentation only, not the repository's
+  # development, CI and container files.
+  spec.files         = `git ls-files -z`.split("\x0").select do |f|
+    f.start_with?("lib/", "examples/") || %w[README.md CHANGELOG.md LICENSE].include?(f)
+  end
   spec.bindir        = "exe"
   spec.executables   = spec.files.grep(%r{^exe/}) { |f| File.basename(f) }
   spec.require_paths = ["lib"]

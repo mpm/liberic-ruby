@@ -1,423 +1,345 @@
 # Liberic
 
-Liberic is a ruby wrapper for ERiC, a C library to interact with German
-Tax Authority's ELSTER service.
+Liberic is a Ruby wrapper for ERiC (ELSTER Rich Client), the native library
+for validating, printing and submitting tax filings to Germany's tax
+authorities through ELSTER.
 
-## Documentation
+Most applications need only `Liberic::Process`, `Liberic::Certificate` and
+`Liberic.config`; `Liberic::SDK::API` exposes the native functions directly.
 
-This README can only give a brief overview. You can look up the complete
-[documentation on RubyDoc.info](http://www.rubydoc.info/github/mpm/liberic-ruby).
+## Requirements
+
+- Ruby 3.3 or newer.
+- ERiC **43.5.4.0**. The SDK is not included in the gem; on Linux x86-64,
+  `bundle exec rake eric:install` downloads and installs it automatically.
+- Your own ELSTER manufacturer ID (Hersteller-ID) for processing filings,
+  including the SDK's examples. The test manufacturer ID `74931` used in
+  older examples is blocked and no longer works.
+
+The bundled SDK installer and SDK integration specs target **Linux x86-64**.
+For macOS or other platforms, install the matching SDK manually and follow
+the platform instructions in its `ERiC-Entwicklerhandbuch.pdf`. Ruby and the
+native SDK must use matching architectures. macOS setup has not been
+verified for this release.
+
+See the [ELSTER developer information](https://www.elster.de/elsterweb/infoseite/entwickler)
+for registration and manufacturer IDs.
 
 ## Installation
 
-Add this line to your application's Gemfile:
+Add Liberic to your application's `Gemfile`:
 
 ```ruby
-gem 'liberic'
+gem 'liberic', require: 'liberic/core'
 ```
 
-And then execute:
+Then run `bundle install`. Loading `liberic/core` lets the application start
+without loading ERiC; initialize it explicitly in the process that needs it
+(see [Initialization](#initialization)).
 
-    $ bundle
+### Install the SDK on Linux x86-64
 
-Or install it yourself (not possible yet) as:
+The `eric:install` task downloads the SDK and documentation directly from
+ELSTER's public download server. No developer login is needed for this
+download; a manufacturer ID is still required to process filings.
 
-    $ gem install liberic
-
-The ERiC library files are not distributed with this gem. On Linux x86-64,
-download and install the SDK and its documentation with:
-
-```sh
-bundle exec rake eric:install
-```
-
-In an application, load the task in your `Rakefile` and add rubyzip (3.4 or
-newer; older versions are vulnerable to path traversal) to your `Gemfile`.
-rubyzip is only needed by the installer, not at runtime:
+To use the installer from an application, add rubyzip to its `Gemfile` and
+load the task in its `Rakefile`:
 
 ```ruby
-# Gemfile
+# Gemfile — only needed for SDK installation, not at runtime
 gem 'rubyzip', '>= 3.4', require: false
 
 # Rakefile
 require 'liberic/tasks'
 ```
 
-Without rubyzip the task stops with `rubyzip is required; add gem "rubyzip",
-">= 3.4" to your Gemfile ...`. The SDK is installed below the current
-directory (the directory of the `Rakefile`). To choose another location, pass
-it as an argument or set `ERIC_INSTALL_ROOT`:
+Run `bundle install`, then:
+
+```sh
+bundle exec rake eric:install
+export ERIC_HOME="$PWD/.eric/ERiC-43.5.4.0/Linux-x86_64"
+```
+
+The task installs ERiC 43.5.4.0 and its documentation below `.eric/` in
+the directory of the `Rakefile`. Allow at least 1.5 GB of free disk space
+for the archives and extracted files. Completed downloads are cached in
+`.eric/downloads/` for reuse.
+
+The task prints the exact `export` command for the installed SDK. Run it in
+the shell where Liberic will run, or configure `ERIC_HOME` in your deployment
+environment; the task cannot change its parent shell's environment.
+
+To choose another installation root, pass a task argument or set
+`ERIC_INSTALL_ROOT`:
 
 ```sh
 bundle exec rake "eric:install[/opt/myapp]"
 ERIC_INSTALL_ROOT=/opt/myapp bundle exec rake eric:install
 ```
 
-The installer is also available as a class, without Rake. It is not loaded
-by `require 'liberic'`:
+The installer can also be used without Rake:
 
 ```ruby
 require 'liberic/eric_installer'
 Liberic::EricInstaller.new(root: '/opt/myapp').install # => SDK home
 ```
 
-This installs ERiC `43.5.4.0` by default. To select another full release,
-run:
+### Use an existing or manually installed SDK
 
-```sh
-ERIC_VERSION=43.5.4.0 bundle exec rake eric:install
-```
-
-The task derives the ELSTER `eric_<major>` download directory from the version's
-first component. It caches completed archives in `.eric/downloads/` and extracts
-them below `.eric/`, producing this SDK home for the default version:
-
-```text
-.eric/ERiC-43.5.4.0/Linux-x86_64
-```
-
-Allow at least 1.5 GB of free disk space for roughly 680 MB of downloads and
-their extracted contents. Downloads use temporary `.part` files, can be reused
-on later runs, and are not included in the repository or packaged gem. The
-installer supports only the official Linux x86-64 SDK.
-
-After installation, set the version-independent `ERIC_HOME` variable in the
-shell where Liberic will run:
-
-```sh
-export ERIC_HOME="$PWD/.eric/ERiC-43.5.4.0/Linux-x86_64"
-```
-
-The install task prints the exact command for the selected version. A Rake
-process cannot permanently change the environment of its parent shell, so you
-must run the command yourself or add it to your shell configuration.
-
-For a manual or shared installation, obtain ERiC from the
-[ELSTER Entwicklerbereich](https://www.elster.de/elsterweb/entwickler/infoseite/eric),
-which requires developer credentials. You can also browse the public
-[ELSTER developer information](https://www.elster.de/elsterweb/infoseite/entwickler).
-Follow the official installation instructions and extract the SDK to a location
-of your choice. It should contain at least these folders:
-
-```
-bin/
-include/
-lib/
-```
-
-Set `ERIC_HOME` to that folder or the gem will not find the library files.
-For compatibility with existing applications, `ERIC_HOME_40` remains a
-fallback when `ERIC_HOME` is not set.
-
-For example:
+To install the SDK manually, download it through the
+[ELSTER developer area](https://www.elster.de/elsterweb/entwickler/infoseite/eric)
+(developer credentials required) and follow its installation instructions.
+For a manual or existing installation, set `ERIC_HOME` to the platform
+directory containing `bin/`, `include/` and `lib/`:
 
 ```sh
 export ERIC_HOME=/opt/ERiC-43.5.4.0/Linux-x86_64
 ```
 
-`require 'liberic'` loads and initializes ERiC immediately and raises a
-`Liberic::InitializationError` if neither environment variable is set.
+The older `ERIC_HOME_40` variable remains a fallback when `ERIC_HOME` is
+not set.
 
-### Controlling initialization
+## Initialization
 
-ERiC's API is not thread safe, and applications often do not want to load it
-in every process (for example in a web server, or when running rake while
-building a Docker image). Require `liberic/core` instead, which loads the Ruby
-code without loading or initializing ERiC, and call `Liberic.boot!` when and
-where ERiC is needed:
+Load the Ruby code, then boot ERiC in the process that will use it:
 
 ```ruby
-# Gemfile
-gem 'liberic', require: 'liberic/core'
+require 'liberic/core'
 
-# In the process that talks to ERiC
+Liberic.boot! # uses ERIC_HOME
+```
+
+You can alternatively pass the SDK location, log directory and plugin
+directory explicitly:
+
+```ruby
 Liberic.boot!(
-  eric_home: '/opt/ERiC-43.5.4.0/Linux-x86_64', # default: ERIC_HOME, then ERIC_HOME_40
-  log_path: 'log/eric',                         # directory for eric.log, default: system temp directory
-  plugin_path: nil                              # default: ERiC's lib directory
+  eric_home: '/opt/ERiC-43.5.4.0/Linux-x86_64',
+  log_path: 'log/eric', # existing directory for eric.log; default: system temp directory
+  plugin_path: nil     # default: ERiC's lib directory
 )
 ```
 
-ERiC can be initialized once per process; a second `Liberic.boot!` raises
-`Liberic::InitializationError`. `Liberic.booted?` tells whether it happened.
-A later `require 'liberic'` does not initialize ERiC again.
+ERiC can be initialized only once per process; a second `Liberic.boot!`
+raises `Liberic::InitializationError`. `Liberic.booted?`
+reports whether initialization succeeded. ERiC's single-threading API is
+not thread safe; serialize calls within each process.
 
-If initialization fails after the native library has loaded, you can retry
-with corrected options and the same `eric_home`. Changing the SDK home then
-raises `Liberic::InitializationError`; use a new process to load another SDK.
-A failed library load allows retrying with a different SDK home.
+For compatibility, `require 'liberic'` still loads and initializes ERiC
+immediately, unless already booted. It raises `Liberic::InitializationError`
+if `ERIC_HOME` is not set. Use `liberic/core` to avoid
+initialization in web processes or build tasks that do not need ERiC.
 
-### Additional steps on OS X
-
-The following OS X specific information dates back to the first version of this
-library (from 2016). Might be outdated or incorrect by now.
-
-On *Mac OS X* you need to process the libraries to fix the interal paths
-(credits to @deviantbits):
-
-```
-libs=`ls $ERIC_HOME/lib/*.dylib`
-plugins=`ls $ERIC_HOME/lib/plugins2/*.dylib`
-
-for target in $libs
-do
-  for lib in $libs
-  do
-    install_name_tool -change "@rpath/"`basename $lib` "$ERIC_HOME/lib/"`basename $lib` $target
-  done
-
-  for plugin in $plugins
-  do
-    install_name_tool -change "@rpath/plugins2/"`basename $plugin` "$ERIC_HOME/lib/plugins2/"`basename $plugin` $target
-  done
-done
-
-for target in $plugins
-do
-  for lib in $libs
-  do
-    install_name_tool -change "@rpath/"`basename $lib` "$ERIC_HOME/lib/"`basename $lib` $target
-  done
-done
-```
-
-Check your settings by running:
-
-```sh
-$ ls $ERIC_HOME/lib/libericapi.*
-```
-This should list you one file with an operating system dependend suffix.
+If `boot!` fails because the library cannot be loaded, you can retry with
+another `eric_home`. If it fails later, during initialization, you can only
+retry with the same `eric_home`; switching to a different SDK needs a new
+process.
 
 ## Usage
 
-The gem exposes an interface to ERiC's native functions inside the
-`Liberic::SDK::API` namespace.
+### Validate a filing
 
-Function names have been converted from camel case and stripped of the
-'Eric' prefix, otherwise the original (German) names have been kept.
-
-For example:
-
-```c
-EricSystemCheck();
-```
-is in Ruby:
+This example uses the **2020 test filing** shipped with the SDK to
+demonstrate the API. Set `ERIC_HOME` and `ERIC_HERSTELLER_ID` before running
+it. For real filings, supply the XML and matching data type for the relevant
+tax year.
 
 ```ruby
-Liberic::SDK::API.system_check
-```
+require 'liberic/core'
+Liberic.boot!
 
-`Liberic::Process` (validating, printing and submitting tax filings),
-`Liberic::Certificate` and `Liberic.config` wrap the most common parts of
-ERiC in Ruby.
+tax_filing = File.read(
+  File.join(Liberic.eric_home, 'Beispiel/ericdemo-java/ESt_2020.xml'),
+  encoding: 'UTF-8'
+)
+tax_filing = tax_filing.sub(
+  %r{<HerstellerID>\d+},
+  "<HerstellerID>#{ENV.fetch('ERIC_HERSTELLER_ID')}"
+)
 
-## Examples
-
-The following script will load an example tax filing (from the SDK) to
-validate it with ERiC.
-
-```ruby
-require 'liberic'
-
-# Use a convenience wrapper that deals with creating a buffer for the
-# native function's results. This will also raise a Ruby exception if
-# the native function returns anything else then 0 (= OK).
-version_info = Liberic::Helpers::Invocation.with_result_buffer do |handle|
-
-  # Call ERiC function EricVersion()
-  Liberic::SDK::API::version(handle)
-end
-
-# version info contains XML with all ERiC libraries and their versions.
-puts version_info
-
-# Read the example income tax filing for 2020 that comes with the SDK.
-tax_filing = File.read(File.expand_path('Beispiel/ericdemo-java/ESt_2020.xml', Liberic.eric_home), encoding: 'UTF-8')
-
-# ERiC 43 refuses the SDK's test manufacturer ID 74931, even for test cases
-# (ERIC_IO_TESTHERSTELLERID_GESPERRT). Use your own ELSTER manufacturer ID.
-tax_filing = tax_filing.sub(%r{<HerstellerID>\d+}, "<HerstellerID>#{ENV.fetch('ERIC_HERSTELLER_ID')}")
-
-# Liberic::Process is a high level wrapper around ERiC's EricBearbeiteVorgang() function.
 submission = Liberic::Process.new(tax_filing, 'ESt_2020')
-
-# Check for validity of the XML schema. Raises Liberic::Helpers::Invocation::Error
-# with the ERiC error text in #buffer if the XML does not match the schema.
-submission.check
-
-# Submit tax filing for a dry run (validity of the fields will be checked).
-result = submission.execute
+result = submission.execute # local validation; does not send the filing
 
 if result.ok?
   puts 'The tax filing is valid.'
 else
-  # result.code is ERiC's return code, result.error its name, for example
-  # ERIC_GLOBAL_PRUEF_FEHLER. result[:result] contains XML with a list of
-  # offending fields, if ERiC returned one. Try editing the example file to see
-  # this in action - for example change the year of birth to a future year.
   puts "#{result.error} (#{result.code})"
   puts result[:result]
 end
 ```
 
-`execute` returns a `Liberic::Process::Result`. It is a Hash with the keys
-`:result` (ERiC's result buffer) and `:server_result` (the server's response
-when sending), as in earlier versions, and adds `code`, `error` and `ok?`.
-**An empty `:result` does not mean success**: ERiC reports many errors only
-through the return code. Use `execute!` to raise a
-`Liberic::Process::ProcessingError` (with `code`, `error` and `result`)
-instead.
+`execute` returns a `Liberic::Process::Result`, a Hash with `:result`
+(ERiC's result XML) and `:server_result` (the server response when sending),
+plus `code`, `error` and `ok?`. **An empty `:result` does not mean success**:
+always check `ok?`.
 
-`action: :validate_with_hints` returns ERiC's hints (`<Hinweis>` elements)
-together with the errors. When ERiC finds hints but no errors, it returns
-`ERIC_GLOBAL_HINWEISE`; `ok?` is `true` then and `hints?` tells that
-`:result` lists hints.
+Use `execute!` to raise `Liberic::Process::ProcessingError` on failure;
+the exception exposes `code`, `error` and `result`.
+
+For a separate XML schema check, call `submission.check`. It raises
+`Liberic::Helpers::Invocation::Error` on failure, with ERiC's schema error
+text in `buffer`. This check is optional; `execute` also checks the XML.
+
+### Actions and hints
+
+Pass `action:` to `execute` or `execute!`:
+
+| Action | Behavior |
+| --- | --- |
+| `:validate` (default) | Validate locally. |
+| `:validate_with_hints` | Validate locally and include hints. |
+| `:print` | Create a preview PDF locally. |
+| `:submit` | Send the filing to ELSTER. |
+| `:print_and_submit` | Send the filing and create a PDF. |
+
+When validation finds hints but no errors, ERiC returns
+`ERIC_GLOBAL_HINWEISE`, which counts as success. `hints?` identifies this
+return code; the `<Hinweis>` elements are in `:result`:
 
 ```ruby
 result = submission.execute(action: :validate_with_hints)
-result.ok?    # => true
-result.hints? # => true
+puts result[:result] if result.hints?
 ```
 
-To create a PDF, pass the file name; ERiC has no default directory for PDFs.
-With `pdf: :memory` ERiC does not write a file, and the PDFs are in
-`Result#pdfs`, keyed by ERiC's name for each PDF (the data block's
-Nutzdatenticket, or `Uebertragungsprotokoll`):
+### Create PDFs
+
+An action that prints needs a file name or `pdf: :memory`; ERiC has no
+default output directory. Relative file names use the working directory.
 
 ```ruby
-result = submission.execute(action: :print, filename: '/tmp/est_2020.pdf')
+submission.execute!(action: :print, filename: '/tmp/est_2020.pdf')
 
-result = submission.execute(action: :print, pdf: :memory)
-result.pdfs # => {"adfjasldkfuweor456asvs" => "%PDF-1.4..."}
+result = submission.execute!(action: :print, pdf: :memory)
+result.pdfs # => {"<Nutzdatenticket>" => "%PDF-1.4..."}
 ```
 
-`examples/est_2020.rb` validates and prints the SDK's example filing.
+`Result#pdfs` maps ERiC's PDF names (the data block's Nutzdatenticket, or
+`Uebertragungsprotokoll`) to binary strings. Pass either `filename:` or
+`pdf: :memory`. Printing also accepts `footer:`, `duplex:` and `draft:`;
+`draft` defaults to `true` (a preview marked `*** ENTWURF ***`).
 
-### Certificates
+A runnable example that validates and prints the SDK filing is included in
+[examples/est_2020.rb](examples/est_2020.rb):
 
-`Liberic::Certificate` opens a certificate (for example the
-Portal-Zertifikat) from a file, or from memory without writing it to disk:
+```sh
+# With ERIC_HOME and ERIC_HERSTELLER_ID set:
+bundle exec ruby examples/est_2020.rb /tmp/est_2020.pdf
+```
+
+### Certificates and authenticated submission
+
+Open a certificate from a file, or use
+`Liberic::Certificate.from_bytes(pkcs12_bytes, pin)` for a password-protected
+PKCS#12 container in memory:
 
 ```ruby
 certificate = Liberic::Certificate.new('cert.pfx', pin)
-certificate = Liberic::Certificate.from_bytes(pkcs12_bytes, pin)
-
-certificate.encryption_params do |params|
-  submission.execute!(action: :submit, encryption: params)
+begin
+  certificate.encryption_params do |params|
+    submission.execute!(action: :submit, encryption: params)
+  end
+ensure
+  certificate.release_handle!
 end
-certificate.release_handle!
 ```
 
-`encryption_params` with a block overwrites the native copy of the PIN after
-the block; `from_bytes` does the same with its copies of the container and
-the PIN. The PIN you pass is still a Ruby String, which Ruby cannot wipe
-reliably.
+When given a block, `encryption_params` wipes the native copy of the PIN
+after the block returns; `from_bytes` wipes its temporary native copies of
+the container and PIN.
+The original Ruby strings cannot be wiped reliably.
 
 ### Datenabholung
 
-The calls of a Datenabholung (request, retrieval and acknowledgement) are
-bundled by an `EricTransferHandle`. Create a
-`Liberic::Process::TransferHandle` and pass it to each of these calls with
-`transfer_handle:`. Without that option `execute` passes NULL, as ERiC
-requires for all other use cases.
-
-### ERiC's behavior
-
-Measured with ERiC 43.5.4.0:
-
-- `ERIC_PRUEFE_HINWEISE` alone skips the validation: it returns hints, but no
-  errors, even for invalid data. `:validate_with_hints` combines it with
-  `ERIC_VALIDIERE`, which returns both in one call.
-- `execute` reports invalid values and unknown elements as
-  `<FehlerRegelpruefung>` with a field and a text (rule `formalePruefung`).
-  `check` (`EricCheckXML`) reports schema errors with line and column, one
-  `EC(<code>): ...` line per error, in `Invocation::Error#buffer`.
-- Characters outside Unicode's Basic Multilingual Plane, such as emoji, make
-  ERiC return `ERIC_IO_UNGUELTIGE_UTF8_SEQUENZ`, even though they are valid
-  UTF-8. Neither `execute` nor `check` names the field. Remove or replace
-  them before calling ERiC.
-- The footer (`:footer`) can have at most 30 characters, otherwise ERiC
-  returns `ERIC_PRINT_FUSSTEXT_ZU_LANG`. Liberic passes it in UTF-8. German
-  umlauts, ß and € are accepted; other characters, such as Chinese characters
-  or emoji, make ERiC return `ERIC_IO_UNGUELTIGE_ZEICHEN_IN_PARAMETER`.
-- An action that prints needs `:filename` or `pdf: :memory`; without either,
-  ERiC returns `ERIC_GLOBAL_NULL_PARAMETER`.
-- ERiC 43 rejects the SDK's test manufacturer ID 74931, even for test cases
-  (`ERIC_IO_TESTHERSTELLERID_GESPERRT`).
-
-## Configuration
-
-`Liberic.config` reads and writes ERiC settings, either by their German name
-or through English accessors:
+A Datenabholung's request, retrieval and acknowledgement calls share an
+`EricTransferHandle`. Create one `Liberic::Process::TransferHandle` per
+Datenabholung and pass it to each call with `transfer_handle:`:
 
 ```ruby
-Liberic.config['validieren.fehler_max'] # => 20
+handle = Liberic::Process::TransferHandle.new
+Liberic::Process.new(request_xml, type)
+  .execute!(action: :submit, encryption: params, transfer_handle: handle)
+Liberic::Process.new(retrieval_xml, type)
+  .execute!(action: :submit, encryption: params, transfer_handle: handle)
+```
+
+Leave `transfer_handle:` out for all other calls.
+
+## Configuration and logging
+
+`Liberic.config` reads and writes ERiC settings by German name or English
+accessor, after initialization:
+
+```ruby
+require 'logger'
+
 Liberic.config.validation_error_limit = 30
+Liberic.config['validieren.fehler_max'] # => 30
 Liberic.config.logger = Logger.new($stdout)
 ```
+
+Accessing `Liberic.config` registers a Ruby log callback and disables ERiC's
+own log file output. Assign a logger to receive those messages.
 
 The accessors are `allow_test_id`, `detailed_logs`, `connect_timeout`,
 `response_timeout`, `validation_error_limit`, `validation_hint_limit`,
 `network` (`transfer.netz`), `test_date`, and `proxy_host`, `proxy_port`,
 `proxy_username`, `proxy_password`, `proxy_auth`.
 
-ERiC 43 no longer has the settings behind `eric_home`, `log_path`,
-`data_path` and `online`. These accessors raise
-`Liberic::Config::UnsupportedSettingError` with the replacement:
-`Liberic.eric_home`, `Liberic.boot!(log_path: ...)`, the `:filename` option of
-`Process#execute`, and `network` (`'ndb'` for the Netz des Bundes).
+ERiC 43 removed the settings behind these older accessors; they raise
+`Liberic::Config::UnsupportedSettingError`:
 
-## Features
+| Removed accessor | Replacement |
+| --- | --- |
+| `Liberic.config.eric_home` | `Liberic.eric_home` |
+| `Liberic.config.log_path` | `Liberic.boot!(log_path: ...)`; read with `Liberic.log_path` |
+| `Liberic.config.data_path` | `filename:` on `Process#execute` |
+| `Liberic.config.online` | `Liberic.config.network` (`'ndb'` for the Netz des Bundes) |
 
-Liberic is used in production to validate, print and submit tax filings
-via `Liberic::Process`, which covers the majority of use cases.
-`Liberic::Certificate` opens certificates for authenticated submission and
-for retrieving data.
+## ERiC 43 behavior and limitations
 
-Liberic does not wrap every ERiC function in Ruby. Not yet supported are
-ERiC's multithreading API (`EricMt*`) and parsing ERiC's responses into Ruby
-objects. For everything else, refer to `Liberic::SDK::API` and the official
-docs.
+Observed with ERiC 43.5.4.0:
 
-## Bugs
+- The native `ERIC_PRUEFE_HINWEISE` flag alone skips validation. Liberic's
+  `:validate_with_hints` combines it with `ERIC_VALIDIERE` to return both
+  errors and hints.
+- `execute` reports invalid values and unknown elements as
+  `<FehlerRegelpruefung>` with a field and text (rule `formalePruefung`).
+  `check` (`EricCheckXML`) reports schema errors with line and column, one
+  `EC(<code>): ...` line per error, in `Invocation::Error#buffer`.
+- Characters outside Unicode's Basic Multilingual Plane, such as emoji,
+  cause `ERIC_IO_UNGUELTIGE_UTF8_SEQUENZ` even when the XML is valid UTF-8.
+  Neither `execute` nor `check` identifies the field.
+- PDF footers have a maximum of 30 characters
+  (`ERIC_PRINT_FUSSTEXT_ZU_LANG` otherwise). German umlauts, ß and € work;
+  characters such as Chinese characters or emoji cause
+  `ERIC_IO_UNGUELTIGE_ZEICHEN_IN_PARAMETER`. Liberic passes footers in UTF-8.
 
-This library is used in production for submitting tax filings. Not all
-of the methods implemented in `Liberic::SDK::API` have been tested
-though, so the data types defined there might be wrong.
+Liberic does not bind every native function, including ERiC's
+multithreading API (`EricMt*`), and does not parse all response XML into Ruby
+objects. For other use cases, check `Liberic::SDK::API` and the official
+SDK documentation. Integration coverage is concentrated on the common
+wrappers; not every native binding has been exercised.
 
-Please consider this if you encounter problems and are looking for bugs
-in your code.
+Native function names use snake case without the `Eric` prefix; German
+names are otherwise retained. For example, `EricSystemCheck()` is exposed
+as `Liberic::SDK::API.system_check`. Functions returning buffers can use
+the invocation helper, which releases the buffer and raises on ERiC errors:
 
-Pull requests, improvements and examples are welcome, we are all in this
-together :)
-
-## Development
-
-After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake spec` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.
-
-Specs that need ERiC run against the SDK in `ERIC_HOME` or `.eric/` (install
-it with `bundle exec rake eric:install`) and are skipped without it. Specs
-that call `EricBearbeiteVorgang` also need a real ELSTER manufacturer ID,
-because ERiC 43 blocks the SDK's test ID:
-
-```sh
-ERIC_HERSTELLER_ID=<your id> bundle exec rspec
+```ruby
+version_xml = Liberic::Helpers::Invocation.with_result_buffer do |handle|
+  Liberic::SDK::API.version(handle)
+end
 ```
 
-Never commit the manufacturer ID to code, fixtures or commit messages.
+## Documentation and contributing
 
-The `.devcontainer` setup provides Ruby 3.3.0, Claude Code, Codex, and OpenCode, with the agents' installations and state shared with the host. Start it with `dworm up -d`, then run commands with `dworm exec -- <command>`. Container creation installs the agents and runs `bundle install`.
+- [Changelog](CHANGELOG.md) for release notes and upgrade information.
+- [Ruby API documentation](https://www.rubydoc.info/github/mpm/liberic-ruby).
+- The SDK's `Dokumentation/ERiC-Entwicklerhandbuch.pdf` and
+  `Dokumentation/API-Referenz/HTML/` for ERiC setup, settings and native APIs.
+- [GitHub issues](https://github.com/mpm/liberic-ruby/issues) for bug reports.
+- [CONTRIBUTING.md](CONTRIBUTING.md) for running the specs, upgrading the SDK
+  and releasing.
 
-After upgrading an existing setup, run `dworm rebuild` to apply the new mounts and environment; this recreates the container and discards files stored only inside it. To check the selected agents and repair their command links later, run:
-
-```sh
-dworm exec -- .devcontainer/scripts/install-ai-tools.sh
-```
-
-The configuration is generated by projectsetup. Use `projectsetup upgrade --ai claude,codex,opencode` to refresh it, followed by `projectsetup check`.
-
-To install this gem onto your local machine, run `bundle exec rake install`. To release a new version, update the version number in `version.rb`, and then run `bundle exec rake release`, which will create a git tag for the version, push git commits and tags, and push the `.gem` file to [rubygems.org](https://rubygems.org).
-
-## Contributing
-
-Bug reports and pull requests are welcome on GitHub at https://github.com/mpm/liberic. This project is intended to be a safe, welcoming space for collaboration, and contributors are expected to adhere to the [Contributor Covenant](contributor-covenant.org) code of conduct.
+Liberic is available under the [MIT license](LICENSE).
