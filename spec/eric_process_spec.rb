@@ -54,6 +54,79 @@ RSpec.describe "Liberic::Process with the installed ERiC SDK" do
     end
   end
 
+  describe "actions" do
+    # Nothing is sent: EricBearbeiteVorgang is replaced to see its arguments.
+    before do
+      @arguments = nil
+      allow(Liberic::SDK::API).to receive(:bearbeite_vorgang) do |*args|
+        @arguments = args
+        Liberic::SDK::Fehlercodes::ERIC_OK
+      end
+    end
+
+    def flags
+      value = @arguments[2]
+      value.is_a?(Symbol) ? Liberic::SDK::Types::BearbeitungFlag[value] : value
+    end
+
+    def print_params
+      @arguments[3]
+    end
+
+    validiere = 1 << 1
+    sende = 1 << 2
+    drucke = 1 << 5
+    pruefe_hinweise = 1 << 7
+
+    # Flags and vorschau (nil: no print parameters) from the ERiC developer
+    # handbook, Tabelle 6-2.
+    {
+      validate: [validiere, nil],
+      validate_with_hints: [validiere | pruefe_hinweise, nil],
+      print: [drucke, 1],
+      submit: [sende, nil],
+      print_and_submit: [validiere | sende | drucke, 0]
+    }.each do |action, (expected_flags, vorschau)|
+      it "passes flags #{expected_flags} and #{vorschau ? "vorschau=#{vorschau}" : "no print parameters"} for #{action}" do
+        Liberic::Process.new(example_xml, type).execute(action: action, filename: "out.pdf")
+
+        expect(flags).to eq(expected_flags)
+        if vorschau
+          expect(print_params[:vorschau]).to eq(vorschau)
+          expect(print_params[:pdfName].read_string).to eq("out.pdf")
+        else
+          expect(print_params).to be_nil
+        end
+      end
+    end
+
+    it "passes the encryption parameters for an authenticated :print_and_submit" do
+      encryption = Object.new
+      Liberic::Process.new(example_xml, type).execute(action: :print_and_submit, pdf: :memory, encryption: encryption)
+
+      expect(@arguments[4]).to equal(encryption)
+      expect(print_params[:pdfCallback]).not_to be_null
+    end
+
+    it "passes draft: true to ERiC for :print_and_submit, which ERiC rejects" do
+      Liberic::Process.new(example_xml, type).execute(action: :print_and_submit, filename: "out.pdf", draft: true)
+
+      expect(print_params[:vorschau]).to eq(1)
+    end
+
+    it "treats :print_and_submit_auth as a deprecated alias of :print_and_submit" do
+      deprecated = Warning[:deprecated]
+      Warning[:deprecated] = true
+      expect { Liberic::Process.new(example_xml, type).execute(action: :print_and_submit_auth, filename: "out.pdf") }
+        .to output(/:print_and_submit_auth is deprecated; use :print_and_submit/).to_stderr
+
+      expect(flags).to eq(validiere | sende | drucke)
+      expect(print_params[:vorschau]).to eq(0)
+    ensure
+      Warning[:deprecated] = deprecated
+    end
+  end
+
   describe "PDF options" do
     it "rejects :filename together with pdf: :memory" do
       expect { Liberic::Process.new(example_xml, type).execute(action: :print, pdf: :memory, filename: "x.pdf") }
@@ -167,6 +240,52 @@ RSpec.describe "Liberic::Process with the installed ERiC SDK" do
       invalid = Liberic::Process.new(invalid_xml, type).execute(action: :validate_with_hints)
       expect(invalid.error).to eq("ERIC_GLOBAL_PRUEF_FEHLER")
       expect(invalid[:result]).to include("<FehlerRegelpruefung>", "<Hinweis>")
+    end
+  end
+
+  # Sends the SDK example as a test case to ELSTER (ERiC developer handbook,
+  # chapter 6.5): Testmerker 700000004 (deleted on arrival), the Bavarian
+  # Testfinanzamt 9198 instead of the example's real office 9181, and the
+  # SDK's test certificate. Runs only with ERIC_SEND_SPECS=1.
+  context "sending a test case to ELSTER (ERIC_SEND_SPECS=1)" do
+    before { EricSdk.send_specs!(self) }
+
+    let(:xml) do
+      test_case = with_hersteller_id(example_xml, EricSdk.hersteller_id!(self))
+        .sub('<Empfaenger id="F">9181</Empfaenger>', '<Empfaenger id="F">9198</Empfaenger>')
+        .sub("<StNr>9181081508155</StNr>", "<StNr>9198081508152</StNr>")
+      # Never send anything that is not a test case for the Testfinanzamt.
+      raise "not a test case" unless test_case.include?("<Testmerker>700000004</Testmerker>")
+      raise "not for the Testfinanzamt" unless test_case.include?('<Empfaenger id="F">9198</Empfaenger>') &&
+        !test_case.include?("9181")
+      test_case
+    end
+    let(:certificate) { Liberic::Certificate.new(EricSdk.test_certificate, "123456") }
+
+    after { certificate.release_handle! if Liberic.booted? }
+
+    def print_and_submit(options = {})
+      certificate.encryption_params do |params|
+        Liberic::Process.new(xml, type).execute(action: :print_and_submit, encryption: params, **options)
+      end
+    end
+
+    it "sends the filing and returns its PDF with :print_and_submit" do
+      result = print_and_submit(pdf: :memory)
+
+      expect(result).to be_ok, "#{result.error}: #{result[:result]}"
+      expect(result[:result]).to include("<Telenummer>", "<TransferTicket>")
+      expect(result[:server_result]).to include("<Testmerker>700000004</Testmerker>")
+      expect(result.pdfs).not_to be_empty
+      expect(result.pdfs.values).to all(start_with("%PDF-"))
+    end
+
+    it "rejects draft: true before sending" do
+      result = print_and_submit(pdf: :memory, draft: true)
+
+      expect(result.error).to eq("ERIC_GLOBAL_UNGUELTIGER_PARAMETER")
+      expect(result[:server_result]).to eq("")
+      expect(result.pdfs).to be_empty
     end
   end
 end

@@ -148,16 +148,22 @@ module Liberic
     #   * +:validate+ validate the tax filing and return errors (local processing only)
     #   * +:validate_with_hints+ validate the tax filing and return errors and hints (+<Hinweis>+ elements,
     #     see +Result#hints?+) in one call (local processing only)
-    #   * +:print+ validate the tax filing and create summary PDF
-    #   * +:print_and_submit+ validate the tax filing, create summary PDF and submit filing to ELSTER (server).
+    #   * +:print+ validate the tax filing and create a preview PDF (local processing only)
+    #   * +:print_and_submit+ validate the tax filing, submit it to ELSTER (server) and create
+    #     the PDF of the submitted filing (+ERIC_VALIDIERE+, +ERIC_SENDE+ and +ERIC_DRUCKE+)
     #   * +:submit+ validate and submit the tax filing without creating a PDF
+    #   * +:print_and_submit_auth+ deprecated alias of +:print_and_submit+
+    #
+    # Whether a submission is authenticated depends on +:encryption+, not on the action.
     #
     # Options for controlling the PDF output (printing)
     #
     #   * +:filename+     (path of the PDF file to create)
     #   * +:pdf+          (set to +:memory+ to receive the PDFs in +Result#pdfs+ instead of a file;
     #                     do not pass +:filename+ then)
-    #   * +:draft+        (set to +false+ to remove the the text "*** ENTWURF ***" on every page)
+    #   * +:draft+        (+true+ prints the text "*** ENTWURF ***" on every page. Defaults to +true+
+    #                     for +:print+, which ERiC 43 allows only as a preview, and to +false+ for
+    #                     +:print_and_submit+, which ERiC rejects with +draft: true+ before sending)
     #   * +:footer+       (set a string that will be printed on ever page footer, at most 30 characters;
     #                     see the README for the characters ERiC accepts)
     #   * +:duplex+       (set to +true+ to generate pages for duplex printing (alternating margin left and right)
@@ -169,11 +175,13 @@ module Liberic
     #
     # ERiC 43 has no default directory for PDFs. An action that prints needs
     # +:filename+ or <tt>pdf: :memory</tt>; without either, it returns
-    # +ERIC_GLOBAL_NULL_PARAMETER+ (measured with ERiC 43.5.4.0). A relative
-    # +:filename+ is resolved against the current working directory.
+    # +ERIC_GLOBAL_NULL_PARAMETER+, for +:print_and_submit+ before sending
+    # (measured with ERiC 43.5.4.0). A relative +:filename+ is resolved
+    # against the current working directory.
     #
     # Some parameter combinations result in errors, for example +draft: false+
-    # with test data. They are reported through +Result#code+.
+    # with +:print+ (ERiC prints locally only as a preview) or +draft: true+
+    # with +:print_and_submit+. They are reported through +Result#code+.
     #
     # Example:
     #
@@ -188,6 +196,10 @@ module Liberic
     def execute(options = {})
       action = options[:action] ||= :validate
       eric_action = ACTIONS[action] || (raise ExecutionError.new("Invalid action: #{action}. Valid actions are #{ACTIONS.keys.join(', ')}"))
+      if action == :print_and_submit_auth
+        warn('Liberic::Process action :print_and_submit_auth is deprecated; use :print_and_submit',
+             category: :deprecated, uplevel: 1)
+      end
       pdfs = {}
       print_params = create_print_params(options, pdfs)
       server_buffer = SDK::API.rueckgabepuffer_erzeugen
@@ -220,19 +232,32 @@ module Liberic
     private
 
     flags = SDK::Types::BearbeitungFlag
+    # Sending and printing needs ERIC_DRUCKE together with ERIC_SENDE
+    # (ERiC-Entwicklerhandbuch, Tabelle 6-2, EBV-4 and EBV-6). With
+    # ERIC_SENDE alone, ERiC 43.5.4.0 sends but ignores the print parameters.
+    # The flags are the same for authenticated and unauthenticated sending;
+    # +:encryption+ decides.
+    SEND_AND_PRINT = flags[:validiere] | flags[:sende] | flags[:drucke]
+
     ACTIONS = {
       validate: :validiere,
       # ERIC_PRUEFE_HINWEISE alone skips validation, so it is always combined
       # with ERIC_VALIDIERE.
       validate_with_hints: flags[:validiere] | flags[:pruefe_hinweise],
       print: :drucke,
-      print_and_submit: :sende,
+      print_and_submit: SEND_AND_PRINT,
       submit: :sende,
-      print_and_submit_auth: :sende_auth
+      # Deprecated alias of :print_and_submit.
+      print_and_submit_auth: SEND_AND_PRINT
     }.freeze
 
     # Actions that pass the print parameters to ERiC.
     PRINTS = %i[print print_and_submit print_and_submit_auth].freeze
+
+    # Actions that send and print. ERiC prints the final document then and
+    # rejects a preview (vorschau=1) with ERIC_GLOBAL_UNGUELTIGER_PARAMETER
+    # before sending, so +:draft+ defaults to +false+ for them.
+    SENDS_AND_PRINTS = %i[print_and_submit print_and_submit_auth].freeze
 
     # The returned struct holds references to the native copies of
     # +:filename+ and +:footer+ and to the PDF callback, so they stay
@@ -242,7 +267,7 @@ module Liberic
       params = SDK::Types::DruckParameter.new
       params[:version]     = 4
       params[:duplexDruck] = options[:duplex] ? 1 : 0
-      params[:vorschau]    = options.has_key?(:draft) ? (options[:draft] ? 1 : 0) : 1
+      params[:vorschau]    = options.fetch(:draft, !SENDS_AND_PRINTS.include?(options[:action])) ? 1 : 0
       params.set_string(:pdfName, options[:filename]) if options[:filename]
       # ERiC expects the footer in UTF-8.
       params.set_string(:fussText, options[:footer].to_s.encode(Encoding::UTF_8)) if options[:footer]

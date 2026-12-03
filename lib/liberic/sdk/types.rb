@@ -82,7 +82,10 @@ module Liberic
         :drucke,                          (1 << 5),
         :pruefe_hinweise,                 (1 << 7),
         :validiere_ohne_freigabedatum,    (1 << 8),
-        :sende_auth,  ('00100110'.to_i(2)) # triggers all three: valiediere, sende and drucke
+        # Not an ERiC flag: validiere | sende | drucke, kept for compatibility.
+        # ERiC uses these flags for sending and printing with and without
+        # authentication (Process action :print_and_submit).
+        :sende_auth,  ('00100110'.to_i(2))
       )
 
       ERIC_LOG_ERROR = 4

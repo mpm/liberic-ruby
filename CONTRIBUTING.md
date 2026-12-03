@@ -18,6 +18,9 @@ SDK specs use `ERIC_HOME` or the default `.eric/` installation and are
 skipped without it. Install the SDK with `bundle exec rake eric:install`.
 Processing specs also need `ERIC_HERSTELLER_ID` set to your real manufacturer
 ID and are skipped without it. Keep the ID out of code, fixtures and commits.
+With `ERIC_SEND_SPECS=1` as well, specs send the SDK example to ELSTER as a
+test case (Testmerker 700000004, Testfinanzamt 9198, the SDK's test
+certificate); this needs network access.
 
 `bin/console` opens an interactive prompt and requires `ERIC_HOME` to be set.
 

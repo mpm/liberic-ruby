@@ -28,6 +28,9 @@ backwards compatible.
   ERiC immediately.
 - Config accessors `validation_hint_limit` (`validieren.hinweise_max`),
   `network` (`transfer.netz`) and `test_date` (`test.datum`).
+- `Liberic.config.log_file = true` keeps ERiC writing `eric.log` while
+  Liberic's log callback is registered. It defaults to `false`, which stops
+  `eric.log` once `Liberic.config` is used, as before.
 - `require 'liberic/tasks'` provides `rake eric:install` to applications. The
   install root defaults to the current directory and can be set with a task
   argument or `ERIC_INSTALL_ROOT`.
@@ -64,7 +67,10 @@ backwards compatible.
 - `EricInitialisiere` failures raise `Liberic::InitializationError` instead of
   being ignored.
 - `Process#execute` passes the print parameters only to actions that print
-  (ERiC requires NULL otherwise) and passes `:footer` to ERiC in UTF-8.
+  (ERiC documents NULL for the others) and passes `:footer` to ERiC in UTF-8.
+- The `:draft` option of `Process#execute` defaults to `false` for
+  `:print_and_submit` and `:print_and_submit_auth`: ERiC prints sent filings
+  only as final documents and rejects a preview before sending.
 - `examples/est_2020.rb` replaces `examples/submit_ekst.rb` and
   `examples/steuersatz.xml` (ESt 2011 with the blocked test manufacturer ID
   74931). It uses the SDK's example filing and `ERIC_HERSTELLER_ID`.
@@ -78,6 +84,9 @@ backwards compatible.
 
 ### Deprecated
 
+- The `Process#execute` action `:print_and_submit_auth` is an alias of
+  `:print_and_submit` and warns (category `:deprecated`). ERiC uses the same
+  flags with and without authentication; `:encryption` decides.
 - `Liberic.config.eric_home`, `log_path`, `data_path` and `online` refer to
   settings that ERiC 43 removed. They raise
   `Liberic::Config::UnsupportedSettingError` (a
@@ -102,6 +111,14 @@ backwards compatible.
 - Result buffers are released when the block raises.
 - The documentation claimed PDFs are written to `data_path` without
   `:filename`; ERiC 43 requires a file name whenever it prints.
+- `Process#execute(action: :print_and_submit)` sent the filing without
+  creating a PDF: it passed `ERIC_SENDE` without `ERIC_DRUCKE`, and ERiC
+  43.5.4.0 ignores the print parameters then. It now passes
+  `ERIC_VALIDIERE | ERIC_SENDE | ERIC_DRUCKE`, as the ERiC developer handbook
+  requires for sending and printing.
+- The README and the `Liberic.boot!` and `Config` documentation now state
+  that ERiC stops writing `eric.log` once `Liberic.config` is used, unless
+  `Liberic.config.log_file` is `true`.
 
 ## [1.4.1]
 

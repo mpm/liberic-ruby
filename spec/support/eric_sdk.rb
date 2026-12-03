@@ -42,4 +42,15 @@ module EricSdk
   def hersteller_id!(example)
     hersteller_id || example.skip("set ERIC_HERSTELLER_ID to your ELSTER manufacturer ID to run EricBearbeiteVorgang specs")
   end
+
+  # The software certificate of the SDK examples (PIN 123456).
+  def test_certificate
+    File.join(home, "Beispiel", "ericdemo-java", "test-softidnr-pse.pfx")
+  end
+
+  # Specs that send test cases to ELSTER need network access and run only
+  # with ERIC_SEND_SPECS=1.
+  def send_specs!(example)
+    example.skip("set ERIC_SEND_SPECS=1 to send test cases to ELSTER") unless ENV["ERIC_SEND_SPECS"] == "1"
+  end
 end

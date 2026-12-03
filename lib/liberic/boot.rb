@@ -16,7 +16,9 @@ module Liberic
   # +eric_home+ the SDK directory containing +lib/libericapi.so+ (default: ERIC_HOME, then ERIC_HOME_40)
   # +plugin_path+ the directory searched for ERiC plugins (default: ERiC's library directory)
   # +log_path+ the directory for +eric.log+ (default: the system's temporary directory).
-  #            ERiC cannot change it after initialization.
+  #            ERiC cannot change it after initialization. ERiC stops writing
+  #            +eric.log+ once +Liberic.config+ is first used, unless
+  #            <tt>Liberic.config.log_file = true</tt>; see +Config#log_file=+.
   #
   # ERiC is initialized once per process; calling +boot!+ again raises
   # +InitializationError+. ERiC's single-threading API is not thread safe.

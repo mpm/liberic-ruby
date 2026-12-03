@@ -29,7 +29,7 @@ module Liberic
   # The settings available as accessors are (German names in parenthesis):
   #
   # * +allow_test_id+ (basis.test_id_erlaubt) allow test tax ids (Test-Steueridentifikationsnummern)
-  # * +detailed_logs+ (log.detailed) set log level to debug. Also disables rolling logs (if +detailed_logs+ is +false+, ERiC will create a maximum of ten log files on disk, each with 1 MB of size. The oldest file will be deleted when rolling over). *WARNING*: Logging to disk is disabled after instantiating +Config+. See +:logger:+ for details.
+  # * +detailed_logs+ (log.detailed) set log level to debug. Also disables rolling logs (if +detailed_logs+ is +false+, ERiC will create a maximum of ten log files on disk, each with 1 MB of size. The oldest file will be deleted when rolling over). *WARNING*: Logging to disk is disabled after instantiating +Config+, unless +log_file+ is +true+. See +logger=+ and +log_file=+.
   # * +connect_timeout+ (transfer.connect_timeout) maximum time in seconds to wait for a connection, 0 for no limit
   # * +response_timeout+ (transfer.response_timeout) maximum time in seconds to wait for a response, 0 for no limit
   # * +validation_error_limit+ (validieren.fehler_max) limits the amount of errors that are returned when processing or checking tax filings. This means even though 50 fields inside the tax report are missing, only the first 30 are reported as part of the response.
@@ -49,14 +49,37 @@ module Liberic
   class Config
     attr_reader :logger
 
+    # +true+ if ERiC keeps writing +eric.log+, see +log_file=+.
+    attr_reader :log_file
+
     def initialize
+      @log_file = false
       install_logger
+    end
+
+    # Set to +true+ to keep ERiC writing +eric.log+ (to the +log_path+ passed
+    # to +Liberic.boot!+) while the log callback is registered, so that its
+    # messages go to the file as well as to +logger+. Defaults to +false+:
+    # ERiC stops writing +eric.log+ when +Config+ is created. Set it right
+    # after +Liberic.boot!+:
+    #
+    #    Liberic.config.log_file = true
+    #
+    def log_file=(log_file)
+      log_file = log_file ? true : false
+      register_log_callback(log_file)
+      @log_file = log_file
     end
 
     # Assign an instance of Logger that will be called whenever ERiC creates
     # log output.
-    # Please note that ERiC's mechanism to write log files to disk is disabled
-    # as soon as a +Config+ class is instantiated!
+    #
+    # *WARNING*: +Config+ registers its log callback when it is created, that
+    # is the first time +Liberic.config+ is used, also just to read or change
+    # a setting. From then on ERiC no longer writes +eric.log+ (to the
+    # +log_path+ passed to +Liberic.boot!+) for the rest of the process, and
+    # its log messages are discarded until a logger is assigned (measured with
+    # ERiC 43.5.4.0). Set +log_file+ to +true+ to keep +eric.log+.
     #
     # ==== Attributes
     #
@@ -156,8 +179,16 @@ module Liberic
           @logger.add(SDK::Types::LOGGER_SEVERITY[level], message, category)
         end
       end
+      register_log_callback(@log_file)
+    end
+
+    # Registers the callback (again). The second argument of
+    # EricRegistriereLogCallback, schreibeEricLogDatei, is 0 to stop ERiC from
+    # writing eric.log and 1 to write it as well. In ERiC 43.5.4.0 it alone
+    # decides about eric.log, also when deregistering with NULL.
+    def register_log_callback(log_file)
       Helpers::Invocation.raise_on_error(
-        SDK::API.registriere_log_callback(@log_callback, 0, nil)
+        SDK::API.registriere_log_callback(@log_callback, log_file ? 1 : 0, nil)
       )
     end
 

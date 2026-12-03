@@ -121,6 +121,10 @@ Liberic.boot!(
 )
 ```
 
+ERiC stops writing `eric.log` as soon as `Liberic.config` is used, including
+reading or changing a setting, unless you set `Liberic.config.log_file = true`;
+see [Configuration and logging](#configuration-and-logging).
+
 ERiC can be initialized only once per process; a second `Liberic.boot!`
 raises `Liberic::InitializationError`. `Liberic.booted?`
 reports whether initialization succeeded. ERiC's single-threading API is
@@ -191,7 +195,10 @@ Pass `action:` to `execute` or `execute!`:
 | `:validate_with_hints` | Validate locally and include hints. |
 | `:print` | Create a preview PDF locally. |
 | `:submit` | Send the filing to ELSTER. |
-| `:print_and_submit` | Send the filing and create a PDF. |
+| `:print_and_submit` | Send the filing and create the PDF of the sent filing. |
+
+Whether a submission is authenticated depends on `encryption:`, not on the
+action. `:print_and_submit_auth` is a deprecated alias of `:print_and_submit`.
 
 When validation finds hints but no errors, ERiC returns
 `ERIC_GLOBAL_HINWEISE`, which counts as success. `hints?` identifies this
@@ -216,8 +223,12 @@ result.pdfs # => {"<Nutzdatenticket>" => "%PDF-1.4..."}
 
 `Result#pdfs` maps ERiC's PDF names (the data block's Nutzdatenticket, or
 `Uebertragungsprotokoll`) to binary strings. Pass either `filename:` or
-`pdf: :memory`. Printing also accepts `footer:`, `duplex:` and `draft:`;
-`draft` defaults to `true` (a preview marked `*** ENTWURF ***`).
+`pdf: :memory`. Printing also accepts `footer:`, `duplex:` and `draft:`.
+For `:print`, `draft` defaults to `true` (a preview marked `*** ENTWURF ***`);
+ERiC 43 prints locally only as a preview. For `:print_and_submit` it
+defaults to `false`: ERiC rejects `draft: true` there with
+`ERIC_GLOBAL_UNGUELTIGER_PARAMETER`, before sending. A missing file name or
+`pdf: :memory` is also rejected before sending.
 
 A runnable example that validates and prints the SDK filing is included in
 [examples/est_2020.rb](examples/est_2020.rb):
@@ -278,8 +289,18 @@ Liberic.config['validieren.fehler_max'] # => 30
 Liberic.config.logger = Logger.new($stdout)
 ```
 
-Accessing `Liberic.config` registers a Ruby log callback and disables ERiC's
-own log file output. Assign a logger to receive those messages.
+The first use of `Liberic.config`, including reading or changing a setting,
+registers a Ruby log callback. From then on ERiC no longer writes `eric.log`
+(to the `log_path` passed to `Liberic.boot!`) for the rest of the process.
+Its log messages go only to `Liberic.config.logger`, and are discarded while
+no logger is assigned. If your application uses `Liberic.config`, assign a
+logger or keep the log file right after `Liberic.boot!`, so that no messages
+are lost:
+
+```ruby
+Liberic.boot!(log_path: 'log/eric')
+Liberic.config.log_file = true # keep writing eric.log, also with a logger
+```
 
 The accessors are `allow_test_id`, `detailed_logs`, `connect_timeout`,
 `response_timeout`, `validation_error_limit`, `validation_hint_limit`,
