@@ -119,7 +119,7 @@ module Liberic
     #                    See +Certificate#encryption_params+.
     #
     # ERiC 43 has no default directory for PDFs. Without +:filename+, an action
-    # that prints returns +ERIC_GLOBAL_UNGUELTIGER_PARAMETER+. A relative
+    # that prints returns +ERIC_GLOBAL_NULL_PARAMETER+ (measured with ERiC 43.5.4.0). A relative
     # +:filename+ is resolved against the current working directory.
     #
     # Some parameter combinations result in errors, for example +draft: false+

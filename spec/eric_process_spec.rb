@@ -79,7 +79,7 @@ RSpec.describe "Liberic::Process with the installed ERiC SDK" do
     it "requires a filename for printing" do
       result = Liberic::Process.new(xml, type).execute(action: :print)
 
-      expect(result.error).to eq("ERIC_GLOBAL_UNGUELTIGER_PARAMETER")
+      expect(result.error).to eq("ERIC_GLOBAL_NULL_PARAMETER")
     end
   end
 end
