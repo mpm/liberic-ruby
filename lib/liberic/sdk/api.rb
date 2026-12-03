@@ -196,6 +196,15 @@ module Liberic
       #     const byteChar* steuernummer);
       attach_eric_function :pruefe_steuernummer, [:string], :int
 
+      # ERICAPI_IMPORT int STDCALL EricZertifikatOeffnenAusBytes(
+      #     EricZertifikatHandle* hToken,
+      #     const byteChar *pkcs12Container,
+      #     uint32_t containerGroesse,
+      #     const byteChar *pkcs12Passwort);
+      # The container is binary data and the password is wiped after the call
+      # (see Certificate.from_bytes), so both are passed as pointers.
+      attach_eric_function :zertifikat_oeffnen_aus_bytes, [:pointer, :pointer, :uint32, :pointer], :int
+
       # TODO
       # ERICAPI_IMPORT int STDCALL EricPruefeZertifikatPin(
       #    const byteChar *pathToKeystore,
@@ -228,6 +237,25 @@ module Liberic
       def self.generate_log_callback(&block)
         FFI::Function.new(:void, [:string, :int, :string, :pointer]) do |category, level, message|
           block.call(category, level, message)
+        end
+      end
+
+      # typedef int(STDCALL *EricPdfCallback)(
+      #     const char *pdfBezeichner,
+      #     const BYTE *pdfDaten,
+      #     uint32_t pdfGroesse,
+      #     void *benutzerDaten);
+      #
+      # Returns an FFI::Function for eric_druck_parameter_t.pdfCallback. The
+      # block receives the PDF's name (the Nutzdatenticket, or
+      # "Uebertragungsprotokoll") and its content as a binary String. The
+      # block's value is returned to ERiC: 0 for success; anything else makes
+      # ERiC abort printing with ERIC_PRINT_PDFCALLBACK. Keep a reference to
+      # the function while ERiC may call it (DruckParameter#set_pdf_callback
+      # does). Exceptions must not leave the block: ERiC cannot unwind them.
+      def self.generate_pdf_callback(&block)
+        FFI::Function.new(:int, [:string, :pointer, :uint32, :pointer]) do |name, data, size, _user_data|
+          block.call(name, data.read_bytes(size))
         end
       end
 

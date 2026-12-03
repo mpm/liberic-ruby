@@ -8,3 +8,5 @@
 /pkg/
 /spec/reports/
 /tmp/
+/.env
+/.gh-access-token

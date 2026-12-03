@@ -3,7 +3,7 @@ require "rake"
 require "stringio"
 require "tmpdir"
 require "zip"
-load File.expand_path("../rakelib/eric.rake", __dir__)
+require "liberic/eric_installer"
 
 RSpec.describe Liberic::EricInstaller do
   subject(:installer) { described_class.new(version: version, root: root, output: output) }
@@ -52,6 +52,50 @@ RSpec.describe Liberic::EricInstaller do
     File.write(installer.expected_library, "keep existing installation")
     expect(installer.install).to eq(installer.sdk_home)
     expect(File.read(installer.expected_library)).to eq("keep existing installation")
+  end
+
+  it "extracts into the install root regardless of the current directory" do
+    archive = File.join(root, "sdk.zip")
+    write_zip(archive, "ERiC-#{version}/Linux-x86_64/lib/libericapi.so" => "fixture library")
+
+    Dir.mktmpdir("liberic-cwd") do |cwd|
+      Dir.chdir(cwd) { installer.extract(archive) }
+      expect(Dir.children(cwd)).to be_empty
+    end
+    expect(File.read(installer.expected_library)).to eq("fixture library")
+  end
+
+  it "rejects archive entries that leave the install root" do
+    archive = File.join(root, "evil.zip")
+    write_zip(archive, "../outside.txt" => "escaped")
+
+    expect { installer.extract(archive) }
+      .to raise_error(described_class::InstallError, %r{unsafe entry "\.\./outside\.txt"})
+    expect(File.exist?(File.join(root, "outside.txt"))).to be(false)
+  end
+
+  it "rejects nested entries that leave the install root" do
+    archive = File.join(root, "evil.zip")
+    write_zip(archive, "ERiC-#{version}/../../outside.txt" => "escaped")
+
+    expect { installer.extract(archive) }
+      .to raise_error(described_class::InstallError, /unsafe entry/)
+    expect(File.exist?(File.join(root, "outside.txt"))).to be(false)
+  end
+
+  it "refuses rubyzip versions with the path traversal vulnerability" do
+    stub_const("Zip::VERSION", "3.3.9")
+    archive = File.join(root, "sdk.zip")
+    write_zip(archive, "file.txt" => "contents")
+
+    expect { installer.extract(archive) }
+      .to raise_error(described_class::InstallError, /rubyzip >= 3\.4 is required \(found 3\.3\.9\)/)
+  end
+
+  it "installs below the current directory by default" do
+    Dir.chdir(root) do
+      expect(described_class.new(output: output).install_root).to eq(File.join(Dir.pwd, ".eric"))
+    end
   end
 
   it "reports invalid ZIP archives clearly" do
