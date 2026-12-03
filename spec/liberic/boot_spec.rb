@@ -57,6 +57,64 @@ RSpec.describe "ERiC home configuration" do
   context "with the installed ERiC SDK" do
     before { skip "install ERiC with `bundle exec rake eric:install`" unless EricSdk.installed? }
 
+    it "recovers from a failed library load without keeping the invalid home" do
+      Dir.mktmpdir("liberic-retry") do |directory|
+        stdout, stderr, status = run_ruby(
+          { "ERIC_HOME" => nil, "ERIC_HOME_40" => nil },
+          <<~RUBY
+            require 'liberic/core'
+            begin
+              Liberic.boot!(eric_home: #{File.join(directory, 'missing-sdk').inspect})
+            rescue LoadError
+              abort 'failed load kept the SDK home' unless Liberic.eric_home.nil?
+              abort 'failed load defined ERIC_HOME' if Liberic.const_defined?(:ERIC_HOME, false)
+              abort 'failed load defined ERIC_LIB_FOLDER' if Liberic.const_defined?(:ERIC_LIB_FOLDER, false)
+            end
+            Liberic.boot!(eric_home: #{EricSdk.home.inspect}, log_path: #{directory.inspect})
+            print Liberic.booted?, ' ', Liberic::ERIC_HOME == Liberic.eric_home,
+              ' ', Liberic::ERIC_LIB_FOLDER == Liberic.library_folder
+          RUBY
+        )
+
+        expect(status).to be_success, stderr
+        expect(stdout).to eq("true true true")
+      end
+    end
+
+    it "rejects changing the loaded SDK after initialization fails and allows retrying it" do
+      Dir.mktmpdir("liberic-retry") do |directory|
+        stdout, stderr, status = run_ruby(
+          { "ERIC_HOME" => nil, "ERIC_HOME_40" => nil },
+          <<~RUBY
+            require 'liberic/core'
+            home = #{EricSdk.home.inspect}
+            begin
+              Liberic.boot!(eric_home: home, log_path: #{File.join(directory, 'missing-log-directory').inspect})
+            rescue Liberic::InitializationError => error
+              abort error.message unless error.message.include?('EricInitialisiere failed')
+              puts 'initialization failed'
+            end
+            abort 'failed initialization marked ERiC booted' if Liberic.booted?
+            abort 'failed initialization committed the log path' unless Liberic.log_path.nil?
+            begin
+              Liberic.boot!(eric_home: #{File.join(directory, 'another-sdk').inspect}, log_path: #{directory.inspect})
+            rescue Liberic::InitializationError => error
+              abort error.message unless error.message.include?('cannot change eric_home')
+              puts 'SDK change rejected'
+            end
+            abort 'SDK change replaced the home' unless Liberic.eric_home == File.expand_path(home)
+            Liberic.boot!(eric_home: home, log_path: #{directory.inspect})
+            print Liberic.booted?, ' ', Liberic::ERIC_HOME == Liberic.eric_home,
+              ' ', Liberic::ERIC_LIB_FOLDER == Liberic.library_folder, ' ', Liberic.log_path
+          RUBY
+        )
+
+        expect(status).to be_success, stderr
+        expect(stdout).to eq("initialization failed\nSDK change rejected\ntrue true true #{directory}")
+        expect(File).to exist(File.join(directory, "eric.log"))
+      end
+    end
+
     it "boots explicitly with a log directory and only once" do
       Dir.mktmpdir("liberic-log") do |log_path|
         stdout, stderr, status = run_ruby(

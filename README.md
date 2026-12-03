@@ -142,6 +142,11 @@ ERiC can be initialized once per process; a second `Liberic.boot!` raises
 `Liberic::InitializationError`. `Liberic.booted?` tells whether it happened.
 A later `require 'liberic'` does not initialize ERiC again.
 
+If initialization fails after the native library has loaded, you can retry
+with corrected options and the same `eric_home`. Changing the SDK home then
+raises `Liberic::InitializationError`; use a new process to load another SDK.
+A failed library load allows retrying with a different SDK home.
+
 ### Additional steps on OS X
 
 The following OS X specific information dates back to the first version of this

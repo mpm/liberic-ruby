@@ -20,6 +20,8 @@ module Liberic
   #
   # ERiC is initialized once per process; calling +boot!+ again raises
   # +InitializationError+. ERiC's single-threading API is not thread safe.
+  # If initialization fails after loading the library, a retry must use the
+  # same +eric_home+: the native API is already bound to that SDK.
   def boot!(eric_home: nil, plugin_path: nil, log_path: nil)
     raise InitializationError.new('ERiC has already been initialized') if booted?
 
@@ -29,17 +31,30 @@ module Liberic
         '(set it to the ERiC SDK directory, or run `bundle exec rake eric:install`)'
       )
     )
-    @eric_home = File.expand_path(home)
-    @plugin_path = plugin_path && File.expand_path(plugin_path)
-    @log_path = log_path && File.expand_path(log_path)
+    home = File.expand_path(home)
+    if @loaded_eric_home && @loaded_eric_home != home
+      raise InitializationError.new("ERiC is already loaded from #{@loaded_eric_home}; cannot change eric_home to #{home} in this process")
+    end
+    plugin_path = plugin_path && File.expand_path(plugin_path)
+    log_path = log_path && File.expand_path(log_path)
 
-    define_home_constants
-    require 'liberic/sdk/api'
+    previous_home = @eric_home
+    @eric_home = home # SDK::API uses library_path while loading.
+    begin
+      require 'liberic/sdk/api'
+    rescue LoadError, StandardError
+      @eric_home = previous_home
+      raise
+    end
+    @loaded_eric_home = home
 
-    code = SDK::API.initialisiere(@plugin_path, @log_path)
+    code = SDK::API.initialisiere(plugin_path, log_path)
     unless code == SDK::Fehlercodes::ERIC_OK
       raise InitializationError.new("EricInitialisiere failed: #{Helpers::Invocation.error_name(code)} (#{code})")
     end
+    @plugin_path = plugin_path
+    @log_path = log_path
+    define_home_constants
     @booted = true
 
     check_eric_version!

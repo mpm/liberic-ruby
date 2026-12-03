@@ -37,7 +37,7 @@ module Liberic
     # +pin+ the pin for the certificate (if applicable, string)
     def initialize(cert_file, pin)
       @pin = pin
-      @issued_encryption_params = []
+      @issued_encryption_params = ObjectSpace::WeakMap.new
       ch = FFI::MemoryPointer.new(:uint32, 1)
       cert_feature_flag_pointer = FFI::MemoryPointer.new(:uint32, 1)
 
@@ -83,10 +83,10 @@ module Liberic
     end
 
     # Closes the certificate handle and wipes the PIN copies of all
-    # encryption params created by this certificate.
+    # still-live encryption params created by this certificate.
     def release_handle!
-      @issued_encryption_params.each(&:wipe_pin!)
-      @issued_encryption_params.clear
+      @issued_encryption_params.each_key(&:wipe_pin!)
+      @issued_encryption_params = ObjectSpace::WeakMap.new
       SDK::API.close_handle_to_certificate(@handle)
     end
 
@@ -96,7 +96,7 @@ module Liberic
       raise ArgumentError.new('pin must not be nil') if pin.nil?
 
       @pin = pin
-      @issued_encryption_params = []
+      @issued_encryption_params = ObjectSpace::WeakMap.new
       @features = nil
       handle_pointer = FFI::MemoryPointer.new(:uint32, 1)
       container = FFI::MemoryPointer.new(:uint8, pkcs12.bytesize)
@@ -114,7 +114,9 @@ module Liberic
     end
 
     def remember_encryption_params(params)
-      @issued_encryption_params << params
+      # Track live structs for wiping without retaining discarded structs and
+      # their native PIN copies for the certificate's entire lifetime.
+      @issued_encryption_params[params] = true
       params
     end
   end

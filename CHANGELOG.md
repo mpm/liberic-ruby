@@ -80,6 +80,10 @@ backwards compatible.
 
 ### Fixed
 
+- Failed boot attempts no longer leave stale SDK home constants. Once the
+  native API has loaded, initialization retries must use the same SDK home.
+- Certificates track encryption parameters weakly, so discarded structs and
+  their native PIN copies can be collected while the certificate stays open.
 - `Process#execute` discarded ERiC's return code, so failures such as
   `ERIC_IO_TESTHERSTELLERID_GESPERRT` looked like success.
 - `Process#execute` passed a transfer handle when sending, although ERiC
