@@ -41,7 +41,10 @@ bindings still have to be updated for that release;
 Use `bundle exec rake build` to build the gem, or `bundle exec rake install`
 to install it locally.
 
-For a release, update `lib/liberic/version.rb` and [CHANGELOG.md](CHANGELOG.md),
-commit the changes, and push a matching `v*` tag (for example `v1.5.0`). The
-[release workflow](.github/workflows/release.yml) checks the version and
-publishes to RubyGems.org.
+For a release, update `lib/liberic/version.rb` and add a `## [x.y.z]` section
+to [CHANGELOG.md](CHANGELOG.md), merge the changes into `master`, and push a
+matching `v*` tag on `master` (for example `v1.5.0`). The
+[release workflow](.github/workflows/release.yml) checks that the tag matches
+the version and that the changelog has a section for it, publishes the gem to
+RubyGems.org, and creates a GitHub release with that changelog section as its
+notes and the built gem attached.

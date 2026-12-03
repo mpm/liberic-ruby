@@ -81,6 +81,9 @@ backwards compatible.
 - The gem packages only the library, the example, README, changelog and
   license (no longer the repository's CI and container files). The gemspec
   links to the changelog, API documentation and issue tracker.
+- The release workflow also creates a GitHub release for each version tag,
+  with the version's changelog section as notes and the gem attached. It stops
+  before publishing if `CHANGELOG.md` has no section for the version.
 
 ### Deprecated
 
