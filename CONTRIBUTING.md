@@ -24,6 +24,19 @@ certificate); this needs network access.
 
 `bin/console` opens an interactive prompt and requires `ERIC_HOME` to be set.
 
+## Continuous integration
+
+The [CI workflow](.github/workflows/ci.yml) runs the specs on pushes to
+`master` and on pull requests, on the oldest supported Ruby (3.3) and the
+current release (4.0). It installs the ERiC SDK with `rake eric:install` and
+caches it per ERiC version, so the SDK is downloaded again only when the
+bindings target a new release (or after GitHub evicts an unused cache).
+
+The processing specs read `ERIC_HERSTELLER_ID` from the repository secret of
+the same name. Secrets are not passed to pull requests from forks or
+Dependabot; these runs skip the processing specs. CI never sets
+`ERIC_SEND_SPECS`, so nothing is sent to ELSTER.
+
 The `.devcontainer/` folder is the maintainer's
 ([mpm](https://github.com/mpm)) personal setup. It depends on local tools and
 coding agents configured on the host, so it will probably not work out of the

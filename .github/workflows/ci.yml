@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  eric-sdk:
+    name: Install ERiC SDK
+    runs-on: ubuntu-latest
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+
+      - name: Read the ERiC version the bindings target
+        id: version
+        run: |
+          version="$(ruby -Ilib -rliberic/sdk/configuration -e 'print Liberic::SDK::Configuration::LIBERICAPI_VERSION.last')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Only the SDK itself is cached, not the downloaded archives or the
+      # documentation. The paths must match the restore step in the test job.
+      - name: Look up cached ERiC SDK
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            .eric/ERiC-${{ steps.version.outputs.version }}/Linux-x86_64
+            .eric/.installed-${{ steps.version.outputs.version }}
+          key: eric-sdk-${{ steps.version.outputs.version }}-linux-x86_64
+          lookup-only: true
+
+      - name: Download and install ERiC SDK
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bundle exec rake eric:install
+
+  test:
+    name: Ruby ${{ matrix.ruby }}
+    needs: eric-sdk
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Ruby the gem supports and the current release.
+        ruby:
+          - "3.3"
+          - "4.0"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+
+      # SDK specs are skipped when the SDK is missing, so a missing cache
+      # fails the job instead.
+      - name: Restore ERiC SDK
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .eric/ERiC-${{ needs.eric-sdk.outputs.version }}/Linux-x86_64
+            .eric/.installed-${{ needs.eric-sdk.outputs.version }}
+          key: eric-sdk-${{ needs.eric-sdk.outputs.version }}-linux-x86_64
+          fail-on-cache-miss: true
+
+      # ERIC_HERSTELLER_ID is a repository secret. Without it (pull requests
+      # from forks, Dependabot) the processing specs are skipped.
+      - name: Run specs
+        env:
+          ERIC_HOME: ${{ github.workspace }}/.eric/ERiC-${{ needs.eric-sdk.outputs.version }}/Linux-x86_64
+          ERIC_HERSTELLER_ID: ${{ secrets.ERIC_HERSTELLER_ID }}
+        run: bundle exec rake spec

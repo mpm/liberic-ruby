@@ -29,12 +29,14 @@ Gem::Specification.new do |spec|
   spec.bindir        = "exe"
   spec.executables   = spec.files.grep(%r{^exe/}) { |f| File.basename(f) }
   spec.require_paths = ["lib"]
-  spec.required_ruby_version = ">= 3.3.0"
+  spec.required_ruby_version = ">= 3.3"
 
   spec.add_dependency "ffi", "~> 1.16"
+  # A default gem up to Ruby 3.4 and a bundled gem since Ruby 4.0, which
+  # Bundler only loads when it is declared.
+  spec.add_dependency "logger", "~> 1.6"
   spec.add_dependency "nokogiri", "~> 1.16"
 
-  spec.add_development_dependency "bundler", "~> 2.5"
   spec.add_development_dependency "rake", "~> 13.1"
   spec.add_development_dependency "rspec", "~> 3.13"
   spec.add_development_dependency "rubyzip", ">= 3.4"

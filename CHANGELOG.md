@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Liberic loads on Ruby 4.0 with Bundler. `logger` is no longer a default gem
+  since Ruby 4.0, so the gem now declares it as a dependency; `require 'liberic'`
+  previously failed with a `LoadError`.
+- `bundle install` in a checkout of the repository works with Bundler 4,
+  which ships with Ruby 4.0. The gemspec no longer declares Bundler 2 as a
+  development dependency.
+
+### Changed
+
+- The Gemfile no longer pins Ruby 3.3.0. The gem still requires Ruby 3.3 or
+  newer and is tested on Ruby 3.3 and 4.0.
+
 ## [1.5.0]
 
 Fixes found while integrating Liberic with ERiC 43 in a Rails application
