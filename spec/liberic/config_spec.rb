@@ -55,3 +55,21 @@ module Liberic
     end
   end
 end
+
+RSpec.describe Liberic::Config do
+  let(:config) { described_class.allocate }
+
+  {
+    eric_home: /Liberic\.eric_home/,
+    log_path: /Liberic\.boot!/,
+    data_path: /:filename/,
+    online: /network/
+  }.each do |accessor, hint|
+    it "raises a clear error for the removed setting #{accessor}" do
+      expect { config.public_send(accessor) }
+        .to raise_error(Liberic::Config::UnsupportedSettingError, hint)
+      expect { config.public_send("#{accessor}=", "x") }
+        .to raise_error(Liberic::Helpers::Invocation::Error, hint)
+    end
+  end
+end

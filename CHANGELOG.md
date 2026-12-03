@@ -5,6 +5,72 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0]
+
+Fixes found while integrating Liberic with ERiC 43 in a Rails application
+([#14](https://github.com/mpm/liberic-ruby/issues/14)). All changes are
+backwards compatible.
+
+### Added
+
+- `Process#execute` returns a `Liberic::Process::Result`: still a Hash with
+  `:result` and `:server_result`, plus `code`, `error` and `ok?` with ERiC's
+  return code.
+- `Process#execute!` raises `Liberic::Process::ProcessingError` (with `code`,
+  `error` and `result`) unless ERiC returns `ERIC_OK`.
+- `Liberic::Helpers::Invocation.call_with_result_buffer`, which returns the
+  return code together with the buffer content. `Invocation::Error` exposes
+  `code`, `error` and `buffer`, so `Process#check` failures carry ERiC's
+  schema error text.
+- `require 'liberic/core'` and `Liberic.boot!(eric_home:, plugin_path:, log_path:)`
+  to load the gem without initializing ERiC and to initialize it explicitly,
+  including the `eric.log` directory. `require 'liberic'` still initializes
+  ERiC immediately.
+- Config accessors `validation_hint_limit` (`validieren.hinweise_max`),
+  `network` (`transfer.netz`) and `test_date` (`test.datum`).
+- `require 'liberic/tasks'` provides `rake eric:install` to applications. The
+  install root defaults to the current directory and can be set with a task
+  argument or `ERIC_INSTALL_ROOT`.
+- `Certificate#encryption_params` accepts a block and wipes the native PIN
+  copy afterwards; `release_handle!` wipes the copies of all params it issued.
+- Specs for return codes, every Config accessor and the log callback against
+  the installed SDK. Specs that call `EricBearbeiteVorgang` use
+  `ERIC_HERSTELLER_ID` and are skipped without it.
+
+### Changed
+
+- `Liberic::EricInstaller` moved from `rakelib/eric.rake` to
+  `lib/liberic/eric_installer.rb` (not loaded by `require 'liberic'`) and
+  installs into the current directory by default.
+- The installer requires rubyzip 3.4 or newer (older versions are vulnerable to
+  path traversal) and uses the rubyzip 3 extraction API. The development
+  dependency is now `rubyzip >= 3.4`.
+- `require 'liberic/sdk'` no longer loads the ERiC library; `Liberic.boot!`
+  does.
+- `EricInitialisiere` failures raise `Liberic::InitializationError` instead of
+  being ignored.
+
+### Deprecated
+
+- `Liberic.config.eric_home`, `log_path`, `data_path` and `online` refer to
+  settings that ERiC 43 removed. They raise
+  `Liberic::Config::UnsupportedSettingError` (a
+  `Liberic::Helpers::Invocation::Error`, as before) with the replacement
+  instead of ERiC's `ERIC_GLOBAL_EINSTELLUNG_NAME_UNGUELTIG`.
+
+### Fixed
+
+- `Process#execute` discarded ERiC's return code, so failures such as
+  `ERIC_IO_TESTHERSTELLERID_GESPERRT` looked like success.
+- Strings passed to ERiC in structs (PDF file name, footer, PIN) could be freed
+  by the garbage collector before ERiC read them.
+- The log callback registered by `Liberic.config` could be freed by the garbage
+  collector while ERiC still called it, which crashed the process.
+- `PinFeatures#no_pin` was always `false`.
+- Result buffers are released when the block raises.
+- The documentation claimed PDFs are written to `data_path` without
+  `:filename`; ERiC 43 requires a file name whenever it prints.
+
 ## [1.4.1]
 
 ### Changed

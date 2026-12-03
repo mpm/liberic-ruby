@@ -33,6 +33,36 @@ download and install the SDK and its documentation with:
 bundle exec rake eric:install
 ```
 
+In an application, load the task in your `Rakefile` and add rubyzip (3.4 or
+newer; older versions are vulnerable to path traversal) to your `Gemfile`.
+rubyzip is only needed by the installer, not at runtime:
+
+```ruby
+# Gemfile
+gem 'rubyzip', '>= 3.4', require: false
+
+# Rakefile
+require 'liberic/tasks'
+```
+
+Without rubyzip the task stops with `rubyzip is required; add gem "rubyzip",
+">= 3.4" to your Gemfile ...`. The SDK is installed below the current
+directory (the directory of the `Rakefile`). To choose another location, pass
+it as an argument or set `ERIC_INSTALL_ROOT`:
+
+```sh
+bundle exec rake "eric:install[/opt/myapp]"
+ERIC_INSTALL_ROOT=/opt/myapp bundle exec rake eric:install
+```
+
+The installer is also available as a class, without Rake. It is not loaded
+by `require 'liberic'`:
+
+```ruby
+require 'liberic/eric_installer'
+Liberic::EricInstaller.new(root: '/opt/myapp').install # => SDK home
+```
+
 This installs ERiC `43.5.4.0` by default. To select another full release,
 run:
 
@@ -87,12 +117,32 @@ For example:
 export ERIC_HOME=/opt/ERiC-43.5.4.0/Linux-x86_64
 ```
 
-The gem will raise a `Liberic::InitializationError` if neither environment
-variable is set.
-In a Rails project this can interfere with running rake (for example
-when building the app in Docker). In this case, use `gem 'liberic', require: false` in your `Gemfile`.
-And require the gem later in your Rails code (for example a model) by
-calling `require 'liberic'`.
+`require 'liberic'` loads and initializes ERiC immediately and raises a
+`Liberic::InitializationError` if neither environment variable is set.
+
+### Controlling initialization
+
+ERiC's API is not thread safe, and applications often do not want to load it
+in every process (for example in a web server, or when running rake while
+building a Docker image). Require `liberic/core` instead, which loads the Ruby
+code without loading or initializing ERiC, and call `Liberic.boot!` when and
+where ERiC is needed:
+
+```ruby
+# Gemfile
+gem 'liberic', require: 'liberic/core'
+
+# In the process that talks to ERiC
+Liberic.boot!(
+  eric_home: '/opt/ERiC-43.5.4.0/Linux-x86_64', # default: ERIC_HOME, then ERIC_HOME_40
+  log_path: 'log/eric',                         # directory for eric.log, default: system temp directory
+  plugin_path: nil                              # default: ERiC's lib directory
+)
+```
+
+ERiC can be initialized once per process; a second `Liberic.boot!` raises
+`Liberic::InitializationError`. `Liberic.booted?` tells whether it happened.
+A later `require 'liberic'` does not initialize ERiC again.
 
 ### Additional steps on OS X
 
@@ -177,23 +227,70 @@ end
 # version info contains XML with all ERiC libraries and their versions.
 puts version_info
 
-# Read example file that declares income tax for 2011. Assumes you have extraced
-# the 'Beispiel' folder that comes with the ERiC libraries.
-tax_filing = File.read(File.expand_path('Beispiel/ericdemo-java/steuersatz.xml', Liberic.eric_home))
+# Read the example income tax filing for 2020 that comes with the SDK.
+tax_filing = File.read(File.expand_path('Beispiel/ericdemo-java/ESt_2020.xml', Liberic.eric_home), encoding: 'UTF-8')
+
+# ERiC 43 refuses the SDK's test manufacturer ID 74931, even for test cases
+# (ERIC_IO_TESTHERSTELLERID_GESPERRT). Use your own ELSTER manufacturer ID.
+tax_filing = tax_filing.sub(%r{<HerstellerID>\d+}, "<HerstellerID>#{ENV.fetch('ERIC_HERSTELLER_ID')}")
 
 # Liberic::Process is a high level wrapper around ERiC's EricBearbeiteVorgang() function.
-submission = Liberic::Process.new(tax_filing, 'ESt_2011')
+submission = Liberic::Process.new(tax_filing, 'ESt_2020')
 
-# Check for validity of the XML schema
+# Check for validity of the XML schema. Raises Liberic::Helpers::Invocation::Error
+# with the ERiC error text in #buffer if the XML does not match the schema.
 submission.check
 
 # Submit tax filing for a dry run (validity of the fields will be checked).
 result = submission.execute
 
-# Will be empty if everything was ok. Otherwise, result contains XML with a list of offending fields.
-# Try editing the example file to see this in action- for example change the year of birth to a future year, etc.
-puts result
+if result.ok?
+  puts 'The tax filing is valid.'
+else
+  # result.code is ERiC's return code, result.error its name, for example
+  # ERIC_GLOBAL_PRUEF_FEHLER. result[:result] contains XML with a list of
+  # offending fields, if ERiC returned one. Try editing the example file to see
+  # this in action - for example change the year of birth to a future year.
+  puts "#{result.error} (#{result.code})"
+  puts result[:result]
+end
 ```
+
+`execute` returns a `Liberic::Process::Result`. It is a Hash with the keys
+`:result` (ERiC's result buffer) and `:server_result` (the server's response
+when sending), as in earlier versions, and adds `code`, `error` and `ok?`.
+**An empty `:result` does not mean success**: ERiC reports many errors only
+through the return code. Use `execute!` to raise a
+`Liberic::Process::ProcessingError` (with `code`, `error` and `result`)
+instead.
+
+To create a PDF, pass the file name; ERiC has no default directory for PDFs:
+
+```ruby
+result = submission.execute(action: :print, filename: '/tmp/est_2020.pdf')
+```
+
+## Configuration
+
+`Liberic.config` reads and writes ERiC settings, either by their German name
+or through English accessors:
+
+```ruby
+Liberic.config['validieren.fehler_max'] # => 20
+Liberic.config.validation_error_limit = 30
+Liberic.config.logger = Logger.new($stdout)
+```
+
+The accessors are `allow_test_id`, `detailed_logs`, `connect_timeout`,
+`response_timeout`, `validation_error_limit`, `validation_hint_limit`,
+`network` (`transfer.netz`), `test_date`, and `proxy_host`, `proxy_port`,
+`proxy_username`, `proxy_password`, `proxy_auth`.
+
+ERiC 43 no longer has the settings behind `eric_home`, `log_path`,
+`data_path` and `online`. These accessors raise
+`Liberic::Config::UnsupportedSettingError` with the replacement:
+`Liberic.eric_home`, `Liberic.boot!(log_path: ...)`, the `:filename` option of
+`Process#execute`, and `network` (`'ndb'` for the Netz des Bundes).
 
 ## Features
 
@@ -221,6 +318,17 @@ together :)
 ## Development
 
 After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake spec` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.
+
+Specs that need ERiC run against the SDK in `ERIC_HOME` or `.eric/` (install
+it with `bundle exec rake eric:install`) and are skipped without it. Specs
+that call `EricBearbeiteVorgang` also need a real ELSTER manufacturer ID,
+because ERiC 43 blocks the SDK's test ID:
+
+```sh
+ERIC_HERSTELLER_ID=<your id> bundle exec rspec
+```
+
+Never commit the manufacturer ID to code, fixtures or commit messages.
 
 The `.devcontainer` setup provides Ruby 3.3.0, Claude Code, Codex, and OpenCode, with the agents' installations and state shared with the host. Start it with `dworm up -d`, then run commands with `dworm exec -- <command>`. Container creation installs the agents and runs `bundle install`.
 

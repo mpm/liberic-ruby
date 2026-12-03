@@ -10,4 +10,6 @@ submission = Liberic::Process.new(tax_filing, 'ESt_2011')
 submission.check
 
 result = submission.execute(action: :print_and_submit)
-puts result
+puts result.ok? ? "ok" : "#{result.error} (#{result.code})"
+puts result[:result]
+puts result[:server_result]

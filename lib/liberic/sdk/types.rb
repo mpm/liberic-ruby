@@ -3,7 +3,33 @@ module Liberic
     module Types
       extend FFI::Library
 
+      # Helpers for structs with +const char*+ members.
+      #
+      # A struct only stores the address of a string. The memory behind that
+      # address must stay allocated as long as ERiC may read it, so the
+      # +FFI::MemoryPointer+ is kept in the struct object itself.
+      module StringMembers
+        # Copies +value+ into native memory and stores its address in +member+.
+        # +nil+ stores a NULL pointer.
+        def set_string(member, value)
+          @string_pointers ||= {}
+          pointer = value.nil? ? nil : FFI::MemoryPointer.from_string(value.to_s)
+          @string_pointers[member] = pointer
+          self[member] = pointer || FFI::Pointer::NULL
+          pointer
+        end
+
+        # Overwrites the native copy of +member+ with zero bytes.
+        def wipe_string(member)
+          pointer = @string_pointers && @string_pointers[member]
+          pointer&.clear
+          self
+        end
+      end
+
       class DruckParameter < FFI::Struct
+        include StringMembers
+
         layout :version,     :uint, # Set version to 4
                :vorschau,    :uint,
                :duplexDruck, :uint,
@@ -14,9 +40,17 @@ module Liberic
       end
 
       class VerschluesselungsParameter < FFI::Struct
+        include StringMembers
+
         layout :version,     :uint, # Set version to 3
                :zertifikatHandle, :uint,
                :pin,         :pointer
+
+        # Overwrites the native copy of the PIN with zero bytes. The struct
+        # cannot be used for signing afterwards.
+        def wipe_pin!
+          wipe_string(:pin)
+        end
       end
 
       class ZertifikatParameter < FFI::Struct
