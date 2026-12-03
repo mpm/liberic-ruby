@@ -17,6 +17,24 @@ RSpec.describe Liberic::SDK::Types do
     end
   end
 
+  describe "DruckParameter#set_pdf_callback" do
+    it "stores the function and keeps a reference to it" do
+      params = Liberic::SDK::Types::DruckParameter.new
+      function = FFI::Function.new(:int, [:string, :pointer, :uint32, :pointer]) { 0 }
+      params.set_pdf_callback(function)
+
+      expect(params[:pdfCallback].address).to eq(function.address)
+      expect(params.instance_variable_get(:@pdf_callback)).to equal(function)
+    end
+
+    it "stores NULL for nil" do
+      params = Liberic::SDK::Types::DruckParameter.new
+      params.set_pdf_callback(nil)
+
+      expect(params[:pdfCallback]).to be_null
+    end
+  end
+
   it "defines the ERIC processing flags" do
     flags = described_class::BearbeitungFlag
 

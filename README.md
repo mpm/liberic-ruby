@@ -3,8 +3,6 @@
 Liberic is a ruby wrapper for ERiC, a C library to interact with German
 Tax Authority's ELSTER service.
 
-**WARNING:** This gem is at a very early stage and not able to do much useful stuff.
-
 ## Documentation
 
 This README can only give a brief overview. You can look up the complete
@@ -204,8 +202,9 @@ is in Ruby:
 Liberic::SDK::API.system_check
 ```
 
-A more Ruby friendly encapsulation of the ERiC functionality is in the
-making (check out `Liberic::Process`).
+`Liberic::Process` (validating, printing and submitting tax filings),
+`Liberic::Certificate` and `Liberic.config` wrap the most common parts of
+ERiC in Ruby.
 
 ## Examples
 
@@ -264,11 +263,82 @@ through the return code. Use `execute!` to raise a
 `Liberic::Process::ProcessingError` (with `code`, `error` and `result`)
 instead.
 
-To create a PDF, pass the file name; ERiC has no default directory for PDFs:
+`action: :validate_with_hints` returns ERiC's hints (`<Hinweis>` elements)
+together with the errors. When ERiC finds hints but no errors, it returns
+`ERIC_GLOBAL_HINWEISE`; `ok?` is `true` then and `hints?` tells that
+`:result` lists hints.
+
+```ruby
+result = submission.execute(action: :validate_with_hints)
+result.ok?    # => true
+result.hints? # => true
+```
+
+To create a PDF, pass the file name; ERiC has no default directory for PDFs.
+With `pdf: :memory` ERiC does not write a file, and the PDFs are in
+`Result#pdfs`, keyed by ERiC's name for each PDF (the data block's
+Nutzdatenticket, or `Uebertragungsprotokoll`):
 
 ```ruby
 result = submission.execute(action: :print, filename: '/tmp/est_2020.pdf')
+
+result = submission.execute(action: :print, pdf: :memory)
+result.pdfs # => {"adfjasldkfuweor456asvs" => "%PDF-1.4..."}
 ```
+
+`examples/est_2020.rb` validates and prints the SDK's example filing.
+
+### Certificates
+
+`Liberic::Certificate` opens a certificate (for example the
+Portal-Zertifikat) from a file, or from memory without writing it to disk:
+
+```ruby
+certificate = Liberic::Certificate.new('cert.pfx', pin)
+certificate = Liberic::Certificate.from_bytes(pkcs12_bytes, pin)
+
+certificate.encryption_params do |params|
+  submission.execute!(action: :submit, encryption: params)
+end
+certificate.release_handle!
+```
+
+`encryption_params` with a block overwrites the native copy of the PIN after
+the block; `from_bytes` does the same with its copies of the container and
+the PIN. The PIN you pass is still a Ruby String, which Ruby cannot wipe
+reliably.
+
+### Datenabholung
+
+The calls of a Datenabholung (request, retrieval and acknowledgement) are
+bundled by an `EricTransferHandle`. Create a
+`Liberic::Process::TransferHandle` and pass it to each of these calls with
+`transfer_handle:`. Without that option `execute` passes NULL, as ERiC
+requires for all other use cases.
+
+### ERiC's behavior
+
+Measured with ERiC 43.5.4.0:
+
+- `ERIC_PRUEFE_HINWEISE` alone skips the validation: it returns hints, but no
+  errors, even for invalid data. `:validate_with_hints` combines it with
+  `ERIC_VALIDIERE`, which returns both in one call.
+- `execute` reports invalid values and unknown elements as
+  `<FehlerRegelpruefung>` with a field and a text (rule `formalePruefung`).
+  `check` (`EricCheckXML`) reports schema errors with line and column, one
+  `EC(<code>): ...` line per error, in `Invocation::Error#buffer`.
+- Characters outside Unicode's Basic Multilingual Plane, such as emoji, make
+  ERiC return `ERIC_IO_UNGUELTIGE_UTF8_SEQUENZ`, even though they are valid
+  UTF-8. Neither `execute` nor `check` names the field. Remove or replace
+  them before calling ERiC.
+- The footer (`:footer`) can have at most 30 characters, otherwise ERiC
+  returns `ERIC_PRINT_FUSSTEXT_ZU_LANG`. Liberic passes it in UTF-8. German
+  umlauts, ß and € are accepted; other characters, such as Chinese characters
+  or emoji, make ERiC return `ERIC_IO_UNGUELTIGE_ZEICHEN_IN_PARAMETER`.
+- An action that prints needs `:filename` or `pdf: :memory`; without either,
+  ERiC returns `ERIC_GLOBAL_NULL_PARAMETER`.
+- ERiC 43 rejects the SDK's test manufacturer ID 74931, even for test cases
+  (`ERIC_IO_TESTHERSTELLERID_GESPERRT`).
 
 ## Configuration
 
@@ -294,14 +364,15 @@ ERiC 43 no longer has the settings behind `eric_home`, `log_path`,
 
 ## Features
 
-This gem is rather early stage. It does not implement all ERiC features
-yet. It does support submitting various tax filings via
-`Liberic::Process` which should be sufficient for the majority of use
-cases. Dealing with certificates (necessary for retrieving the tax
-assessment or cryptographically signing a tax filing) is possible, but
-no Ruby style wrapper exists yet.
+Liberic is used in production to validate, print and submit tax filings
+via `Liberic::Process`, which covers the majority of use cases.
+`Liberic::Certificate` opens certificates for authenticated submission and
+for retrieving data.
 
-Please refer to `Liberic::SDK::API` and the official docs for this.
+Liberic does not wrap every ERiC function in Ruby. Not yet supported are
+ERiC's multithreading API (`EricMt*`) and parsing ERiC's responses into Ruby
+objects. For everything else, refer to `Liberic::SDK::API` and the official
+docs.
 
 ## Bugs
 

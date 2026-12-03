@@ -37,6 +37,17 @@ module Liberic
                :fussText,    :pointer,
                :pdfCallback, :pointer,
                :pdfCallbackBenutzerdaten, :pointer
+
+        # Stores +function+ (an +FFI::Function+ matching ERiC's
+        # +EricPdfCallback+, see +SDK::API.generate_pdf_callback+) as
+        # +pdfCallback+ and keeps a reference to it, so the garbage collector
+        # cannot free it while ERiC may call it. +nil+ stores a NULL pointer,
+        # and ERiC writes PDFs to +pdfName+.
+        def set_pdf_callback(function)
+          @pdf_callback = function
+          self[:pdfCallback] = function || FFI::Pointer::NULL
+          function
+        end
       end
 
       class VerschluesselungsParameter < FFI::Struct

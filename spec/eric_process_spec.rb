@@ -28,6 +28,61 @@ RSpec.describe "Liberic::Process with the installed ERiC SDK" do
     end
   end
 
+  describe "transferHandle" do
+    # Nothing is sent: EricBearbeiteVorgang is replaced to see its arguments.
+    before do
+      @transfer_handle_argument = :unset
+      allow(Liberic::SDK::API).to receive(:bearbeite_vorgang) do |*args|
+        @transfer_handle_argument = args[5]
+        Liberic::SDK::Fehlercodes::ERIC_OK
+      end
+    end
+
+    it "is NULL when sending, as ERiC requires outside a Datenabholung" do
+      Liberic::Process.new(example_xml, type).execute(action: :submit)
+
+      expect(@transfer_handle_argument).to be_nil
+    end
+
+    it "passes a TransferHandle for a Datenabholung" do
+      handle = Liberic::Process::TransferHandle.new
+      Liberic::Process.new(example_xml, type).execute(action: :submit, transfer_handle: handle)
+
+      expect(@transfer_handle_argument).to equal(handle)
+      expect(handle.value).to eq(0)
+      expect(handle.to_ptr).to be_a(FFI::MemoryPointer)
+    end
+  end
+
+  describe "PDF options" do
+    it "rejects :filename together with pdf: :memory" do
+      expect { Liberic::Process.new(example_xml, type).execute(action: :print, pdf: :memory, filename: "x.pdf") }
+        .to raise_error(Liberic::Process::ExecutionError, /either :filename or pdf: :memory/)
+    end
+
+    it "rejects unknown pdf values" do
+      expect { Liberic::Process.new(example_xml, type).execute(action: :print, pdf: :stdout) }
+        .to raise_error(Liberic::Process::ExecutionError, /Invalid pdf option/)
+    end
+
+    it "raises an exception from the PDF callback after ERiC returns" do
+      exploding_name = Object.new
+      def exploding_name.hash = raise(ArgumentError, "boom")
+
+      allow(Liberic::SDK::API).to receive(:generate_pdf_callback).and_wrap_original do |original, &block|
+        function = original.call(&block)
+        # Call the callback as ERiC would, with a key the Hash cannot store.
+        data = FFI::MemoryPointer.from_string("%PDF-")
+        expect(block.call(exploding_name, data.read_bytes(5))).to eq(1)
+        function
+      end
+      allow(Liberic::SDK::API).to receive(:bearbeite_vorgang).and_return(Liberic::SDK::Fehlercodes::ERIC_PRINT_PDFCALLBACK)
+
+      expect { Liberic::Process.new(example_xml, type).execute(action: :print, pdf: :memory) }
+        .to raise_error(ArgumentError, "boom")
+    end
+  end
+
   context "with the SDK's blocked test manufacturer ID 74931" do
     it "reports ERIC_IO_TESTHERSTELLERID_GESPERRT instead of an empty success" do
       result = Liberic::Process.new(example_xml, type).execute(action: :validate)
@@ -80,6 +135,38 @@ RSpec.describe "Liberic::Process with the installed ERiC SDK" do
       result = Liberic::Process.new(xml, type).execute(action: :print)
 
       expect(result.error).to eq("ERIC_GLOBAL_NULL_PARAMETER")
+    end
+
+    it "returns the PDF in memory with pdf: :memory" do
+      Dir.mktmpdir("liberic-print") do |directory|
+        result = Dir.chdir(directory) { Liberic::Process.new(xml, type).execute(action: :print, pdf: :memory) }
+
+        expect(result).to be_ok, "#{result.error}: #{result[:result]}"
+        expect(result.pdfs.keys).to eq(["adfjasldkfuweor456asvs"]) # the example's Nutzdatenticket
+        expect(result.pdfs.values.first).to start_with("%PDF-")
+        expect(result.pdfs.values.first.encoding).to eq(Encoding::BINARY)
+        expect(Dir.children(directory)).to be_empty
+      end
+    end
+
+    it "converts the footer to UTF-8" do
+      footer = "Grüße".encode("ISO-8859-1")
+      result = Liberic::Process.new(xml, type).execute(action: :print, pdf: :memory, footer: footer)
+
+      expect(result).to be_ok, "#{result.error}: #{result[:result]}"
+    end
+
+    it "reports errors and hints in one call with :validate_with_hints" do
+      valid = Liberic::Process.new(xml, type).execute!(action: :validate_with_hints)
+      expect(valid).to be_ok
+      expect(valid).to be_hints
+      expect(valid.code).to eq(610001003)
+      expect(valid[:result]).to include("<Hinweis>")
+
+      invalid_xml = xml.sub("<E0100401>09.04.1982</E0100401>", "<E0100401>09.04.2099</E0100401>")
+      invalid = Liberic::Process.new(invalid_xml, type).execute(action: :validate_with_hints)
+      expect(invalid.error).to eq("ERIC_GLOBAL_PRUEF_FEHLER")
+      expect(invalid[:result]).to include("<FehlerRegelpruefung>", "<Hinweis>")
     end
   end
 end

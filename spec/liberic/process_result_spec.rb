@@ -40,6 +40,26 @@ RSpec.describe Liberic::Process::Result do
     end
   end
 
+  context "with ERIC_GLOBAL_HINWEISE" do
+    let(:code) { 610001003 }
+
+    it "is ok and reports hints" do
+      expect(result).to be_ok
+      expect(result).to be_hints
+      expect(result.error).to be_nil
+    end
+  end
+
+  context "without PDFs in memory" do
+    let(:code) { 0 }
+
+    it "has no PDFs and keeps the hash keys of earlier versions" do
+      expect(result.pdfs).to eq({})
+      expect(result).not_to be_hints
+      expect(result.keys).to eq([:result, :server_result])
+    end
+  end
+
   context "with a code unknown to the gem" do
     let(:code) { 42 }
 

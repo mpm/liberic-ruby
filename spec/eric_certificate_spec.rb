@@ -30,6 +30,44 @@ RSpec.describe "Liberic::Certificate with the installed ERiC SDK" do
     expect(params[:pin].read_string).to eq("")
   end
 
+  describe ".from_bytes" do
+    it "opens the certificate from memory" do
+      from_bytes = Liberic::Certificate.from_bytes(File.binread(certificate_path), "123456")
+      begin
+        public_key = from_bytes.encryption_params do |params|
+          Liberic::Helpers::Invocation.with_result_buffer do |handle|
+            Liberic::SDK::API.get_public_key(params, handle)
+          end
+        end
+
+        expect(from_bytes.handle).to be > 0
+        expect(from_bytes.features).to be_nil
+        expect(public_key).not_to be_empty
+      ensure
+        from_bytes.release_handle!
+      end
+    end
+
+    it "raises with ERiC's code for a wrong PIN" do
+      expect { Liberic::Certificate.from_bytes(File.binread(certificate_path), "000000") }
+        .to raise_error(Liberic::Helpers::Invocation::Error) { |error| expect(error.error).to start_with("ERIC_CRYPT_") }
+    end
+
+    it "wipes the native copies of container and PIN" do
+      pointers = []
+      allow(FFI::MemoryPointer).to receive(:from_string).and_wrap_original { |m, *args| m.call(*args).tap { |p| pointers << p } }
+      allow(Liberic::SDK::API).to receive(:zertifikat_oeffnen_aus_bytes).and_wrap_original do |original, *args|
+        pointers << args[1]
+        original.call(*args)
+      end
+
+      Liberic::Certificate.from_bytes(File.binread(certificate_path), "123456").release_handle!
+
+      expect(pointers.size).to eq(2)
+      pointers.each { |pointer| expect(pointer.read_bytes(pointer.size)).to eq("\0" * pointer.size) }
+    end
+  end
+
   it "wipes issued encryption params on release_handle!" do
     params = certificate.encryption_params
     expect(params[:pin].read_string).to eq("123456")

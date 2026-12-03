@@ -16,6 +16,23 @@ module Liberic
     PIN_STATUS_LOCK_ON_NEXT_FAILURE  = 0x40
     PIN_STATUS_LOCKED                = 0x80
 
+    # Opens a certificate from a PKCS#12 container in memory
+    # (+EricZertifikatOeffnenAusBytes()+), for example one read from a
+    # database or a secrets store, without writing it to disk.
+    #
+    # +pkcs12+ the content of the pfx file (a String, binary)
+    # +pin+ the container's PIN or password. ERiC only accepts password
+    # protected containers.
+    #
+    # The native copies of the container and the PIN made for ERiC are
+    # overwritten with zero bytes after the call. +features+ is +nil+:
+    # ERiC does not report the PIN features for certificates opened this way.
+    #
+    #   cert = Liberic::Certificate.from_bytes(File.binread('cert.pfx'), pin)
+    def self.from_bytes(pkcs12, pin)
+      allocate.tap { |certificate| certificate.send(:open_from_bytes, pkcs12, pin) }
+    end
+
     # +cert_file+ path to a pfx file (Portal-Zertifikat)
     # +pin+ the pin for the certificate (if applicable, string)
     def initialize(cert_file, pin)
@@ -74,6 +91,27 @@ module Liberic
     end
 
     private
+
+    def open_from_bytes(pkcs12, pin)
+      raise ArgumentError.new('pin must not be nil') if pin.nil?
+
+      @pin = pin
+      @issued_encryption_params = []
+      @features = nil
+      handle_pointer = FFI::MemoryPointer.new(:uint32, 1)
+      container = FFI::MemoryPointer.new(:uint8, pkcs12.bytesize)
+      container.put_bytes(0, pkcs12)
+      pin_pointer = FFI::MemoryPointer.from_string(pin.to_s)
+      begin
+        Helpers::Invocation.raise_on_error(
+          SDK::API.zertifikat_oeffnen_aus_bytes(handle_pointer, container, pkcs12.bytesize, pin_pointer)
+        )
+      ensure
+        container.clear
+        pin_pointer.clear
+      end
+      @handle = handle_pointer.get_uint32(0)
+    end
 
     def remember_encryption_params(params)
       @issued_encryption_params << params

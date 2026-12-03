@@ -33,6 +33,20 @@ backwards compatible.
   argument or `ERIC_INSTALL_ROOT`.
 - `Certificate#encryption_params` accepts a block and wipes the native PIN
   copy afterwards; `release_handle!` wipes the copies of all params it issued.
+- `Process#execute` action `:validate_with_hints` (`ERIC_VALIDIERE` with
+  `ERIC_PRUEFE_HINWEISE`) returns errors and hints in one call.
+  `Result#hints?` reports `ERIC_GLOBAL_HINWEISE`, which counts as `ok?`.
+- `Process#execute(pdf: :memory)` receives PDFs through ERiC's `pdfCallback`
+  instead of a file; they are in `Result#pdfs`.
+  `SDK::API.generate_pdf_callback` and `DruckParameter#set_pdf_callback` bind
+  the callback.
+- `Liberic::Certificate.from_bytes(pkcs12, pin)` opens a certificate from
+  memory (`EricZertifikatOeffnenAusBytes`) and wipes its native copies of the
+  container and the PIN afterwards.
+- `Liberic::Process::TransferHandle` and the `:transfer_handle` option of
+  `Process#execute` for the calls of a Datenabholung.
+- The README describes ERiC 43 behavior that applications run into: hints,
+  schema errors, characters outside the BMP, and the footer's limits.
 - Specs for return codes, every Config accessor and the log callback against
   the installed SDK. Specs that call `EricBearbeiteVorgang` use
   `ERIC_HERSTELLER_ID` and are skipped without it.
@@ -49,6 +63,12 @@ backwards compatible.
   does.
 - `EricInitialisiere` failures raise `Liberic::InitializationError` instead of
   being ignored.
+- `Process#execute` passes the print parameters only to actions that print
+  (ERiC requires NULL otherwise) and passes `:footer` to ERiC in UTF-8.
+- `examples/est_2020.rb` replaces `examples/submit_ekst.rb` and
+  `examples/steuersatz.xml` (ESt 2011 with the blocked test manufacturer ID
+  74931). It uses the SDK's example filing and `ERIC_HERSTELLER_ID`.
+- The README no longer calls the gem early stage.
 
 ### Deprecated
 
@@ -62,6 +82,8 @@ backwards compatible.
 
 - `Process#execute` discarded ERiC's return code, so failures such as
   `ERIC_IO_TESTHERSTELLERID_GESPERRT` looked like success.
+- `Process#execute` passed a transfer handle when sending, although ERiC
+  requires NULL outside a Datenabholung.
 - Strings passed to ERiC in structs (PDF file name, footer, PIN) could be freed
   by the garbage collector before ERiC read them.
 - The log callback registered by `Liberic.config` could be freed by the garbage
