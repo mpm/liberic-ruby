@@ -1,12 +1,24 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "projectName": "liberic-ruby",
-  "preset": "ruby",
-  "database": "none",
+  "worktreeRoot": "${localEnv:HOME}/.local/share/projectsetup/worktrees",
+  "preset": {
+    "name": "ruby",
+    "version": "1.0.0",
+    "source": "builtin",
+    "sha256": "43dd5a5a8348b80d8ff3630718ab75f01c3814893f39da22fb28f40ce80f40a7"
+  },
+  "addons": [],
+  "options": {
+    "ruby": {
+      "version": "3.3.0"
+    }
+  },
   "aiTools": [
+    "claude",
+    "codex",
     "opencode"
   ],
-  "languageVersion": "3.3.0",
   "ports": [],
   "systemPackages": [],
   "generatedBy": "projectsetup"
